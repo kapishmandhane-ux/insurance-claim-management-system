@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Insurance Claim Management System - Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <div class="nav-container">
+      <div class="brand">
+        <span class="brand-badge">VIT DBMS</span>
+        <h1>Insurance Claim Management System</h1>
+      </div>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="/" class="active">📊 Dashboard</a></li>
+          <li><a href="/claims.html">📋 Claims Workflow</a></li>
+          <li><a href="/reports.html">📈 SQL Reports</a></li>
+          <li><a href="/docs" target="_blank">⚙ API Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-header">
+      <div class="page-title">
+        <h2>Claims Portfolio Dashboard</h2>
+        <p>Operational overview of active policies, claim filings, loss adjustments, and settlement health</p>
+      </div>
+      <div>
+        <a href="/claims.html" class="btn btn-primary">+ File New Claim</a>
+      </div>
+    </div>
+
+    <!-- Metrics Cards Grid -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card">
+        <div class="stat-label">Total Claims Filed</div>
+        <div class="stat-value" id="statTotalClaims">--</div>
+        <div class="stat-hint">Across all policies & perils</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Settled Payouts</div>
+        <div class="stat-value" id="statSettledClaims">--</div>
+        <div class="stat-hint">Approved & indemnified</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Under Adjudication</div>
+        <div class="stat-value" id="statActiveClaims">--</div>
+        <div class="stat-hint">Documents, Inspection, Investigation</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Repudiated Claims</div>
+        <div class="stat-value" id="statRejectedClaims">--</div>
+        <div class="stat-hint">Denied per policy rules</div>
+      </div>
+    </div>
+
+    <!-- Status Breakdown Grid -->
+    <div class="card">
+      <div class="card-title">
+        <span>Claims Lifecycle Stage Distribution</span>
+        <button class="btn btn-secondary btn-sm" onclick="loadDashboard()">↻ Refresh</button>
+      </div>
+      <div class="stats-grid" id="statusCards" style="margin-bottom: 0;">
+        <!-- Filled by JS -->
+      </div>
+    </div>
+
+    <!-- Recent Claims Table -->
+    <div class="card">
+      <div class="card-title">
+        <span>Recent Claim Filings</span>
+        <a href="/claims.html" class="btn btn-secondary btn-sm">View All Claims →</a>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Claim ID</th>
+              <th>Policy No</th>
+              <th>Incident Type</th>
+              <th>Filed Date</th>
+              <th>Claimed Amount</th>
+              <th>Status</th>
+              <th>Assigned Officer</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="recentClaimsTable">
+            <tr><td colspan="8" style="text-align:center; padding: 2rem;">Loading claims data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p>Insurance Claim Management System &copy; 2026 &bull; Normalized 3NF PostgreSQL 16 Relational Engine</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+  <script>
+    async function loadDashboard() {
+      try {
+        // Fetch recent claims
+        const claims = await apiRequest("/claims?limit=10");
+        const tbody = document.getElementById("recentClaimsTable");
+        tbody.innerHTML = "";
+
+        if (claims.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;">No claims filed yet.</td></tr>`;
+        } else {
+          claims.forEach(c => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td><strong>#${c.claim_id}</strong></td>
+              <td><code>${c.policy_no}</code></td>
+              <td>${c.incident_type}</td>
+              <td>${formatDate(c.filed_date)}</td>
+              <td><strong>${formatCurrency(c.claimed_amount)}</strong></td>
+              <td>${getStatusBadge(c.status)}</td>
+              <td>${c.employee_name || 'Unassigned'}</td>
+              <td>
+                <a href="/claim.html?id=${c.claim_id}" class="btn btn-secondary btn-sm">View Timeline →</a>
+              </td>
+            `;
+            tbody.appendChild(tr);
+          });
+        }
+
+        // Fetch all claims for status distribution
+        const allClaims = await apiRequest("/claims?limit=250");
+        const counts = {};
+        allClaims.forEach(c => {
+          counts[c.status] = (counts[c.status] || 0) + 1;
+        });
+
+        document.getElementById("statTotalClaims").textContent = allClaims.length;
+        document.getElementById("statSettledClaims").textContent = counts["SETTLED"] || 0;
+        document.getElementById("statRejectedClaims").textContent = counts["REJECTED"] || 0;
+        
+        const activeCount = (counts["SUBMITTED"] || 0) + (counts["DOCUMENTS_PENDING"] || 0) +
+          (counts["UNDER_INSPECTION"] || 0) + (counts["UNDER_INVESTIGATION"] || 0) + (counts["ASSESSED"] || 0);
+        document.getElementById("statActiveClaims").textContent = activeCount;
+
+        const statusCards = document.getElementById("statusCards");
+        statusCards.innerHTML = "";
+        const statuses = [
+          "SUBMITTED", "DOCUMENTS_PENDING", "UNDER_INSPECTION",
+          "UNDER_INVESTIGATION", "ASSESSED", "APPROVED", "REJECTED", "SETTLED"
+        ];
+
+        statuses.forEach(s => {
+          const card = document.createElement("div");
+          card.className = "stat-card";
+          card.innerHTML = `
+            <div class="stat-label">${getStatusBadge(s)}</div>
+            <div class="stat-value" style="font-size: 1.5rem; margin-top: 0.5rem;">${counts[s] || 0}</div>
+            <div class="stat-hint"><a href="/claims.html?status=${s}" style="color:var(--primary); text-decoration:none;">Filter claims &rarr;</a></div>
+          `;
+          statusCards.appendChild(card);
+        });
+
+      } catch (err) {
+        console.error("Dashboard error:", err);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", loadDashboard);
+  </script>
+</body>
+</html>

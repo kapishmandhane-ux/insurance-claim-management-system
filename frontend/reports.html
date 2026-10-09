@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Analytical Reports - Insurance Claim Management System</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <div class="nav-container">
+      <div class="brand">
+        <span class="brand-badge">VIT DBMS</span>
+        <h1>Insurance Claim Management System</h1>
+      </div>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="/">📊 Dashboard</a></li>
+          <li><a href="/claims.html">📋 Claims Workflow</a></li>
+          <li><a href="/reports.html" class="active">📈 SQL Reports</a></li>
+          <li><a href="/docs" target="_blank">⚙ API Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-header">
+      <div class="page-title">
+        <h2>Executive SQL Reports &amp; Analytics</h2>
+        <p>Interactive reporting layer backed by normalized PostgreSQL 16 views, CTEs, and window functions</p>
+      </div>
+      <div>
+        <button class="btn btn-secondary btn-sm" onclick="triggerRefreshPolicyStatus()">🔄 Sync Policy Health (R9)</button>
+      </div>
+    </div>
+
+    <!-- Report Selector Card -->
+    <div class="card">
+      <div class="toolbar">
+        <div class="form-group" style="flex: 2; min-width: 320px;">
+          <label for="reportSelect">Select Analytical Report</label>
+          <select id="reportSelect" onchange="onReportChanged()">
+            <option value="v_claim_eligibility">R1: Claim Eligibility & Compliance Assessment (v_claim_eligibility)</option>
+            <option value="v_rejected_claim_analysis">R2: Rejected Claim Root Cause Analysis (v_rejected_claim_analysis)</option>
+            <option value="v_agent_performance">R3: Agent Sales Performance & Premium Ranking (v_agent_performance)</option>
+            <option value="v_premium_collection">R4: Periodic Premium Collection Matrix (v_premium_collection)</option>
+            <option value="v_claims_pending_documents">R5: Outstanding Evidentiary Verification Backlog (v_claims_pending_documents)</option>
+            <option value="v_claims_awaiting_inspection">R6: SLA Breach: Claims Awaiting Inspection (fn_claims_awaiting_inspection)</option>
+            <option value="v_investigation_vs_decision">R7: Special Fraud Investigation vs Adjudication (v_investigation_vs_decision)</option>
+            <option value="v_expired_policy_claims">R8.1: Claims Filed on Expired Policies (v_expired_policy_claims)</option>
+            <option value="v_claims_exceeding_coverage">R8.2: Claims Exceeding Policy Sum Insured (v_claims_exceeding_coverage)</option>
+            <option value="v_policy_status_derived">R9: Dynamically Derived Policy Status (v_policy_status_derived)</option>
+          </select>
+        </div>
+        <div class="form-group" id="r6DaysGroup" style="display: none; min-width: 140px;">
+          <label for="r6DaysInput">SLA Aging Days (N)</label>
+          <input type="number" id="r6DaysInput" value="7" min="1" max="365" onchange="loadReport()">
+        </div>
+        <div class="form-group">
+          <label>&nbsp;</label>
+          <button class="btn btn-primary" onclick="loadReport()">Run Report</button>
+        </div>
+      </div>
+
+      <div style="background:#f8fafc; padding:0.75rem 1rem; border-radius:6px; margin-bottom:1rem; border:1px solid var(--border);">
+        <h4 id="reportTitle" style="color:var(--secondary); font-size:1rem; margin-bottom:0.25rem;">Report Title</h4>
+        <p id="reportDescription" style="color:var(--text-muted); font-size:0.85rem; margin-bottom:0.25rem;">Description</p>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; color:var(--text-muted);">
+          <span id="reportCountBadge">Rows returned: --</span>
+        </div>
+      </div>
+
+      <!-- Results Table -->
+      <div class="table-responsive">
+        <table id="reportTable">
+          <thead id="reportTableHead">
+            <tr><th>Select and run a report above</th></tr>
+          </thead>
+          <tbody id="reportTableBody">
+            <tr><td style="text-align:center; padding: 2rem;">Loading data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p>Insurance Claim Management System &copy; 2026 &bull; Normalized 3NF PostgreSQL 16 Relational Engine</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+  <script>
+    function onReportChanged() {
+      const selected = document.getElementById("reportSelect").value;
+      const daysGroup = document.getElementById("r6DaysGroup");
+      if (selected === "v_claims_awaiting_inspection") {
+        daysGroup.style.display = "flex";
+      } else {
+        daysGroup.style.display = "none";
+      }
+      loadReport();
+    }
+
+    async function loadReport() {
+      const reportKey = document.getElementById("reportSelect").value;
+      const days = document.getElementById("r6DaysInput").value || 7;
+      let url = `/reports/${reportKey}`;
+      if (reportKey === "v_claims_awaiting_inspection") {
+        url += `?days=${days}`;
+      }
+
+      const thead = document.getElementById("reportTableHead");
+      const tbody = document.getElementById("reportTableBody");
+      tbody.innerHTML = `<tr><td style="text-align:center; padding: 2rem;">Executing SQL report query...</td></tr>`;
+
+      try {
+        const result = await apiRequest(url);
+        document.getElementById("reportTitle").textContent = result.title;
+        document.getElementById("reportDescription").textContent = result.description;
+        document.getElementById("reportCountBadge").textContent = `Rows returned: ${result.data.length} (Total matching: ${result.total_rows})`;
+
+        if (!result.data || result.data.length === 0) {
+          thead.innerHTML = `<tr><th>Results</th></tr>`;
+          tbody.innerHTML = `<tr><td style="text-align:center; padding: 2rem;">No rows returned by this query.</td></tr>`;
+          return;
+        }
+
+        // Generate headers dynamically
+        const columns = Object.keys(result.data[0]);
+        thead.innerHTML = `<tr>${columns.map(c => `<th>${formatHeader(c)}</th>`).join("")}</tr>`;
+
+        // Generate rows
+        tbody.innerHTML = "";
+        result.data.forEach(row => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = columns.map(c => `<td>${formatCellValue(c, row[c])}</td>`).join("");
+          tbody.appendChild(tr);
+        });
+
+      } catch (err) {
+        tbody.innerHTML = `<tr><td style="text-align:center; color:var(--danger); padding: 2rem;">Error: ${err.message}</td></tr>`;
+      }
+    }
+
+    function formatHeader(col) {
+      return col.replace(/_/g, " ").toUpperCase();
+    }
+
+    function formatCellValue(col, val) {
+      if (val === null || val === undefined) return `<span style="color:var(--text-muted);">&mdash;</span>`;
+      
+      // Formatting based on column name pattern
+      if (col.includes("amount") || col.includes("premium") || col.includes("sum_insured") || col.includes("value")) {
+        return `<strong>${formatCurrency(val)}</strong>`;
+      }
+      if (col.includes("date")) {
+        return formatDate(val);
+      }
+      if (col === "eligibility_status") {
+        return getEligibilityBadge(val);
+      }
+      if (col.includes("status")) {
+        return getStatusBadge(val);
+      }
+      if (col === "claim_id") {
+        return `<a href="/claim.html?id=${val}" style="font-weight:700; color:var(--primary); text-decoration:none;">#${val}</a>`;
+      }
+      if (col === "policy_no") {
+        return `<code>${val}</code>`;
+      }
+      return val;
+    }
+
+    async function triggerRefreshPolicyStatus() {
+      try {
+        const res = await apiRequest("/reports/refresh-policy-status", { method: "POST" });
+        alert(`${res.message}\nTotal policies updated: ${res.policies_updated}`);
+        loadReport();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      onReportChanged();
+    });
+  </script>
+</body>
+</html>

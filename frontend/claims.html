@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claims Registry - Insurance Claim Management System</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <div class="nav-container">
+      <div class="brand">
+        <span class="brand-badge">VIT DBMS</span>
+        <h1>Insurance Claim Management System</h1>
+      </div>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="/">📊 Dashboard</a></li>
+          <li><a href="/claims.html" class="active">📋 Claims Workflow</a></li>
+          <li><a href="/reports.html">📈 SQL Reports</a></li>
+          <li><a href="/docs" target="_blank">⚙ API Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-header">
+      <div class="page-title">
+        <h2>Claims Portfolio Registry</h2>
+        <p>Search, filter, and track lifecycle transitions across claims dossiers</p>
+      </div>
+      <div>
+        <button class="btn btn-primary" onclick="openFileClaimModal()">+ File New Claim</button>
+      </div>
+    </div>
+
+    <!-- Filter Toolbar -->
+    <div class="card">
+      <div class="toolbar">
+        <div class="form-group" style="flex: 1; min-width: 200px;">
+          <label for="filterSearch">Search Policy / Claim ID</label>
+          <input type="text" id="filterSearch" placeholder="e.g. POL-2025-000001 or 5" oninput="applyFilters()">
+        </div>
+        <div class="form-group">
+          <label for="filterStatus">Status Filter</label>
+          <select id="filterStatus" onchange="applyFilters()">
+            <option value="">All Statuses</option>
+            <option value="SUBMITTED">SUBMITTED</option>
+            <option value="DOCUMENTS_PENDING">DOCUMENTS_PENDING</option>
+            <option value="UNDER_INSPECTION">UNDER_INSPECTION</option>
+            <option value="UNDER_INVESTIGATION">UNDER_INVESTIGATION</option>
+            <option value="ASSESSED">ASSESSED</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="SETTLED">SETTLED</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="filterEmployee">Handling Officer</label>
+          <select id="filterEmployee" onchange="applyFilters()">
+            <option value="">All Officers</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>&nbsp;</label>
+          <button class="btn btn-secondary" onclick="resetFilters()">Reset</button>
+        </div>
+      </div>
+
+      <!-- Claims Table -->
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Claim ID</th>
+              <th>Policy Number</th>
+              <th>Incident Type</th>
+              <th>Filed Date</th>
+              <th>Claimed Amount</th>
+              <th>Status</th>
+              <th>Handling Officer</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="claimsTableBody">
+            <tr><td colspan="8" style="text-align:center; padding: 2rem;">Loading claims data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- File Claim Modal -->
+  <div class="modal-overlay" id="fileClaimModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 style="font-size: 1.15rem; font-weight:700;">File New Insurance Claim</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeFileClaimModal()">&times;</button>
+      </div>
+      <form id="fileClaimForm" onsubmit="submitNewClaim(event)">
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="claimIncidentId">Incident ID *</label>
+          <input type="number" id="claimIncidentId" required placeholder="Select or enter Incident ID">
+          <small style="color:var(--text-muted);">Must reference an existing asset incident</small>
+        </div>
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="claimEmployeeId">Assign Claims Officer *</label>
+          <select id="claimEmployeeId" required>
+            <option value="">Select Officer...</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="claimAmount">Claimed Amount (INR ₹) *</label>
+          <input type="number" id="claimAmount" step="0.01" min="1" required placeholder="e.g. 45000">
+        </div>
+        <div class="form-group" style="margin-bottom: 1.5rem;">
+          <label for="claimFiledDate">Filed Date *</label>
+          <input type="date" id="claimFiledDate" required>
+          <small style="color:var(--text-muted);">Trigger T2 enforces filed_date &ge; incident_date</small>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeFileClaimModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">File Claim</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer>
+    <p>Insurance Claim Management System &copy; 2026 &bull; Normalized 3NF PostgreSQL 16 Relational Engine</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+  <script>
+    let employeesList = [];
+
+    async function init() {
+      // Set today as default date
+      document.getElementById("claimFiledDate").value = new Date().toISOString().split("T")[0];
+
+      // Load employees for filter & modal dropdown
+      try {
+        employeesList = await apiRequest("/employees?role=CLAIMS_OFFICER&limit=100");
+        const empSelectFilter = document.getElementById("filterEmployee");
+        const empSelectModal = document.getElementById("claimEmployeeId");
+        
+        employeesList.forEach(e => {
+          const opt1 = document.createElement("option");
+          opt1.value = e.employee_id;
+          opt1.textContent = `${e.name} (${e.branch})`;
+          empSelectFilter.appendChild(opt1);
+
+          const opt2 = document.createElement("option");
+          opt2.value = e.employee_id;
+          opt2.textContent = `${e.name} (${e.branch})`;
+          empSelectModal.appendChild(opt2);
+        });
+      } catch (err) {
+        console.error("Failed to load employees:", err);
+      }
+
+      // Check URL parameters for status filter
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlStatus = urlParams.get("status");
+      if (urlStatus) {
+        document.getElementById("filterStatus").value = urlStatus;
+      }
+
+      applyFilters();
+    }
+
+    async function applyFilters() {
+      const search = document.getElementById("filterSearch").value.trim();
+      const status = document.getElementById("filterStatus").value;
+      const empId = document.getElementById("filterEmployee").value;
+
+      let query = "/claims?limit=150";
+      if (search) query += `&search=${encodeURIComponent(search)}`;
+      if (status) query += `&status=${encodeURIComponent(status)}`;
+      if (empId) query += `&employee_id=${encodeURIComponent(empId)}`;
+
+      try {
+        const claims = await apiRequest(query);
+        const tbody = document.getElementById("claimsTableBody");
+        tbody.innerHTML = "";
+
+        if (claims.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 2rem;">No matching claims found.</td></tr>`;
+          return;
+        }
+
+        claims.forEach(c => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td><strong>#${c.claim_id}</strong></td>
+            <td><code>${c.policy_no}</code></td>
+            <td>${c.incident_type}</td>
+            <td>${formatDate(c.filed_date)}</td>
+            <td><strong>${formatCurrency(c.claimed_amount)}</strong></td>
+            <td>${getStatusBadge(c.status)}</td>
+            <td>${c.employee_name || 'N/A'}</td>
+            <td>
+              <a href="/claim.html?id=${c.claim_id}" class="btn btn-secondary btn-sm">Dossier &rarr;</a>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        console.error("Failed to load claims:", err);
+      }
+    }
+
+    function resetFilters() {
+      document.getElementById("filterSearch").value = "";
+      document.getElementById("filterStatus").value = "";
+      document.getElementById("filterEmployee").value = "";
+      applyFilters();
+    }
+
+    function openFileClaimModal() {
+      document.getElementById("fileClaimModal").classList.add("open");
+    }
+
+    function closeFileClaimModal() {
+      document.getElementById("fileClaimModal").classList.remove("open");
+    }
+
+    async function submitNewClaim(e) {
+      e.preventDefault();
+      const payload = {
+        incident_id: parseInt(document.getElementById("claimIncidentId").value),
+        employee_id: parseInt(document.getElementById("claimEmployeeId").value),
+        claimed_amount: parseFloat(document.getElementById("claimAmount").value),
+        filed_date: document.getElementById("claimFiledDate").value
+      };
+
+      try {
+        const result = await apiRequest("/claims", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        alert(`Claim #${result.claim_id} filed successfully!`);
+        closeFileClaimModal();
+        window.location.href = `/claim.html?id=${result.claim_id}`;
+      } catch (err) {
+        alert(`Error filing claim: ${err.message}`);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", init);
+  </script>
+</body>
+</html>
