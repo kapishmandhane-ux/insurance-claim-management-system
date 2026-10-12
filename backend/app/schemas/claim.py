@@ -8,6 +8,16 @@ class ClaimCreate(BaseModel):
     claimed_amount: float = Field(..., gt=0)
     filed_date: Optional[date] = None
 
+class ClaimSubmitByPolicy(BaseModel):
+    policy_no: str
+    incident_type: str = "Collision"
+    location: str = "Chennai"
+    incident_date: Optional[date] = None
+    claimed_amount: float = Field(..., gt=0)
+    employee_id: Optional[int] = 1
+    filed_date: Optional[date] = None
+
+
 class DocumentCreate(BaseModel):
     doc_type: str
     verification_status: Optional[str] = "PENDING"
