@@ -18,6 +18,8 @@ router = APIRouter(tags=["Claims Workflow"])
 def list_claims(
     status: Optional[str] = Query(None, description="Filter by claim status"),
     employee_id: Optional[int] = Query(None, description="Filter by handling employee ID"),
+    customer_id: Optional[int] = Query(None, description="Filter by customer ID"),
+    agent_id: Optional[int] = Query(None, description="Filter by agent ID"),
     start_date: Optional[date] = Query(None, description="Filed date range start"),
     end_date: Optional[date] = Query(None, description="Filed date range end"),
     search: Optional[str] = Query(None, description="Search by policy number or claim ID"),
@@ -34,6 +36,12 @@ def list_claims(
             if employee_id:
                 clauses.append("c.employee_id = %s")
                 params.append(employee_id)
+            if customer_id:
+                clauses.append("p.customer_id = %s")
+                params.append(customer_id)
+            if agent_id:
+                clauses.append("p.agent_id = %s")
+                params.append(agent_id)
             if start_date:
                 clauses.append("c.filed_date >= %s")
                 params.append(start_date)
