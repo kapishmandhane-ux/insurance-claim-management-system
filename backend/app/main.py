@@ -52,12 +52,17 @@ frontend_dir = Path(__file__).resolve().parent.parent.parent / "frontend"
 dist_dir = Path(__file__).resolve().parent.parent.parent / "frontend-react" / "dist"
 
 # 1. Mount React build assets if available
-if dist_dir.exists() and (dist_dir / "assets").exists():
-    app.mount("/assets", StaticFiles(directory=str(dist_dir / "assets")), name="react_assets")
+if dist_dir.exists() and (dist_dir / "static-app").exists():
+    app.mount("/static-app", StaticFiles(directory=str(dist_dir / "static-app")), name="react_static_app")
 
     @app.get("/", include_in_schema=False)
     def serve_react_root():
         return FileResponse(dist_dir / "index.html")
+
+    if (dist_dir / "favicon.svg").exists():
+        @app.get("/favicon.svg", include_in_schema=False)
+        def serve_favicon():
+            return FileResponse(dist_dir / "favicon.svg")
 
 elif frontend_dir.exists():
     @app.get("/", include_in_schema=False)
