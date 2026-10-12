@@ -81,3 +81,42 @@ The relational schema adheres closely to ANSI SQL standards. The few PostgreSQL-
 2. **`TIMESTAMPTZ` Data Type**: Uses PostgreSQL `TIMESTAMP WITH TIME ZONE` for global audit timestamps (`customer.created_at`). In portable SQL-92, this maps to `TIMESTAMP`.
 3. **Date Arithmetic & Interval Calculations**: `CURRENT_DATE - c.filed_date` and `+ INTERVAL '90 days'` used in aging views R6 and R9. In standard SQL, this corresponds to `DATEDIFF` or `INTERVAL` arithmetic.
 4. **`pg_get_serial_sequence`**: Used in bulk seed synchronization to advance sequence counters to maximum primary keys. In other RDBMS (e.g., Oracle or MySQL), auto-increment columns or sequence updates vary.
+
+---
+
+## 6. Phase 2 Architecture & Entity Additions
+
+To deliver enterprise capabilities (Audit trails, Motor repair network, RBAC security, Turnaround SLA, and Fraud analytics), the following tables and business rules were incorporated in Phase 2:
+
+### 6.1 Entity Additions
+
+| Entity | Purpose & Business Justification | Key Constraints & Integrity Rules |
+| :--- | :--- | :--- |
+| `claim_status_history` | Immutable chronological audit trail of all lifecycle status transitions (`SUBMITTED` &rarr; `SETTLED`). | Trigger `trg_log_claim_status_change` fires `AFTER INSERT OR UPDATE OF status ON claim`. References `claim` (ON DELETE CASCADE) and `employee` (ON DELETE SET NULL). |
+| `service_provider` | Directory of authorized cashless network repair facilities, garages, and medical centers. | `license_no` UNIQUE, `provider_type` restricted to `('GARAGE', 'HOSPITAL', 'DIAGNOSTIC_CENTER', 'CONTRACTOR')`. |
+| `repair_estimate` | Itemized repair quotes submitted by service providers for motor/property claims. | Generated column `total_estimate` (`parts_cost + labor_cost`), `parts_cost >= 0`, `labor_cost >= 0`. References `claim` and `service_provider`. |
+| `app_user` | Role-based stakeholder authentication repository for Customers, Agents, Claims Officers, and Managers. | `username` UNIQUE, `password_hash` stores standard SHA-256 digests. Multi-tenant XOR constraint ensures customer role maps to `customer_id`, agent to `agent_id`, officer/manager to `employee_id`. |
+
+### 6.2 Assessment Link to Motor Estimates & Ceiling Rule
+- **Addition**: Added optional column `estimate_id INT NULL REFERENCES repair_estimate(estimate_id)` to `assessment`.
+- **Trigger `fn_check_assessment_estimate_match`**:
+  - Enforces that if `estimate_id` is supplied, the repair estimate's `claim_id` must match the assessment inspection's `claim_id`.
+  - Enforces that `assessed_amount <= repair_estimate.total_estimate`, preventing adjusters from approving payouts higher than verified garage repair quotations.
+
+### 6.3 SLA & Turnaround Design Assumptions
+- **Target SLAs**:
+  - Filing to Inspection: Target &le; 7 days (`days_filing_to_inspection > 7` &rarr; `inspection_sla_breached`).
+  - Inspection to Assessment: Target &le; 5 days.
+  - Assessment to Decision: Target &le; 3 days (`days_assessment_to_decision > 3` &rarr; `decision_sla_breached`).
+  - Total Lifecycle Settlement: Target &le; 30 days (`total_lifecycle_days > 30` &rarr; `settlement_sla_breached`).
+- Claims exceeding 20 days without resolution are designated `AT_RISK`; those exceeding 30 days or milestone targets are marked `BREACHED`.
+
+### 6.4 Multi-Factor Fraud Risk Scoring Formula (`v_fraud_scoring`)
+- Evaluates 5 orthogonal forensic dimensions:
+  1. **Early Loss Flag (+30 pts)**: Incident occurs within 30 days of policy inception (`incident_date - start_date <= 30`).
+  2. **High Severity Ratio (+25 pts)**: Claimed amount &ge; 85% of policy sum insured.
+  3. **Frequent Claimant (+25 pts)**: Same policyholder filed &ge; 2 claims in the preceding 365 days.
+  4. **Document Anomaly (+15 pts)**: Evidentiary document rejected during officer review.
+  5. **Coverage Exceeded (+20 pts)**: Claimed amount exceeds policy sum insured.
+- Total score is capped at `100` and categorized into tiers: `LOW` (<25), `MEDIUM` (25-49), `HIGH` (50-74), and `CRITICAL` (&ge;75).
+

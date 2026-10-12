@@ -45,6 +45,18 @@ REPORT_MAP = {
     "r9": "v_policy_status_derived",
     "policy-status-derived": "v_policy_status_derived",
     "v_policy_status_derived": "v_policy_status_derived",
+
+    # Phase 2 Advanced Reports
+    "sla": "v_claim_turnaround_sla",
+    "turnaround-sla": "v_claim_turnaround_sla",
+    "v_claim_turnaround_sla": "v_claim_turnaround_sla",
+
+    "stage-durations": "v_stage_duration_analysis",
+    "v_stage_duration_analysis": "v_stage_duration_analysis",
+
+    "fraud-scoring": "v_fraud_scoring",
+    "fraud": "v_fraud_scoring",
+    "v_fraud_scoring": "v_fraud_scoring",
 }
 
 REPORT_METADATA = {
@@ -97,6 +109,21 @@ REPORT_METADATA = {
         "title": "R9: Dynamically Derived Policy Health Status",
         "description": "Evaluates expiration dates and premium payment gaps to derive ACTIVE, EXPIRED, or LAPSED status.",
         "sql": "SELECT * FROM v_policy_status_derived;"
+    },
+    "v_claim_turnaround_sla": {
+        "title": "Phase 2: Claim Turnaround & SLA Breach Analysis",
+        "description": "Tracks elapsed duration between filing, inspection, assessment, decision, and payment with SLA violation flags.",
+        "sql": "SELECT * FROM v_claim_turnaround_sla;"
+    },
+    "v_stage_duration_analysis": {
+        "title": "Phase 2: Lifecycle Workflow Stage Duration Statistics",
+        "description": "Calculates transition counts, min, max, and average days claims spend in each lifecycle workflow stage.",
+        "sql": "SELECT * FROM v_stage_duration_analysis;"
+    },
+    "v_fraud_scoring": {
+        "title": "Phase 2: Forensic Multi-Factor Fraud Risk Scoring",
+        "description": "Evaluates early loss inception, severity ratios, claim frequency, and document integrity to compute risk scores (0-100).",
+        "sql": "SELECT * FROM v_fraud_scoring;"
     }
 }
 

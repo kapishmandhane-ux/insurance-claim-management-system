@@ -30,6 +30,10 @@
 | 15| `decision` | `decision_id`| Final adjudication outcome (APPROVED / REJECTED) | 1-0..1 with `payment`, `rejection` |
 | 16| `payment` | `payment_id` | Settlement disbursement record for approved claims | M-1/1-1 with `decision` |
 | 17| `rejection` | `rejection_id`| Repudiation notice and documented denial grounds | M-1/1-1 with `decision` |
+| 18| `claim_status_history` | `history_id` | Phase 2: Chronological status audit trail | M-1 with `claim`, `employee` |
+| 19| `service_provider` | `provider_id` | Phase 2: Authorized cashless network repairers/hospitals | 1-M with `repair_estimate` |
+| 20| `repair_estimate` | `estimate_id` | Phase 2: Itemized motor/property damage quotes | M-1 with `claim`, `service_provider` |
+| 21| `app_user` | `user_id` | Phase 2: Role-based platform stakeholder logins | 1-1 with `customer`, `agent`, `employee` |
 
 ---
 
@@ -398,3 +402,79 @@ Every foreign key column in the schema is backed by a dedicated B-Tree index:
 | `v_claims_exceeding_coverage` | `VIEW` | R8.2: Filters claims where claimed amount exceeded policy sum insured. | Sub-view filtering over `v_claim_eligibility` |
 | `v_policy_status_derived` | `VIEW` | R9: Derives policy health based on expiration date and 90-day premium payment recency. | Common Table Expression, `INTERVAL '90 days'` date arithmetic |
 | `refresh_policy_status()` | `FUNCTION` | R9: Executes batch synchronization updating `policy.status` to match derived health. | `UPDATE ... FROM ... WHERE ...` with row count return |
+| `v_claim_turnaround_sla` | `VIEW` | Phase 2: Analyzes milestone elapsed times and detects SLA target breaches. | Common Table Expression, date arithmetic, multi-level conditional flags |
+| `v_stage_duration_analysis` | `VIEW` | Phase 2: Calculates average, min, and max days claims spend in each lifecycle workflow stage. | Window Function `LEAD() OVER (...)`, epoch conversion and duration aggregation |
+| `v_fraud_scoring` | `VIEW` | Phase 2: Multi-factor quantitative fraud risk scoring algorithm (0 to 100). | Multiple CTEs, self-joins on historical policyholder claims, composite scoring |
+
+---
+
+## 6. Phase 2 Entity Specifications
+
+### 6.1 `claim_status_history`
+Chronological audit log tracking state transitions across claim lifecycle.
+- **Primary Key:** `history_id` (`SERIAL`)
+- **Foreign Keys:** `claim_id` REFERENCES `claim(claim_id)` ON DELETE CASCADE, `changed_by` REFERENCES `employee(employee_id)` ON DELETE SET NULL
+
+| Column | Data Type | Nullable | Default | Constraints | Description |
+|--------|-----------|----------|---------|-------------|-------------|
+| `history_id` | `INT` (`SERIAL`) | `NO` | `nextval(...)` | `PK` | Audit entry unique surrogate identifier |
+| `claim_id` | `INT` | `NO` | None | `FK` | Associated claim being tracked |
+| `old_status` | `VARCHAR(30)` | `YES` | None | None | Previous status (`NULL` upon initial filing) |
+| `new_status` | `VARCHAR(30)` | `NO` | None | None | New status transition target |
+| `changed_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | None | Exact timestamp transition occurred |
+| `changed_by` | `INT` | `YES` | None | `FK` | Claims personnel authorizing or logging transition |
+| `remarks` | `TEXT` | `YES` | None | None | Contextual audit notes |
+
+---
+
+### 6.2 `service_provider`
+Authorized network partner garages, body shops, hospitals, and repairers.
+- **Primary Key:** `provider_id` (`SERIAL`)
+- **Foreign Keys:** None
+
+| Column | Data Type | Nullable | Default | Constraints | Description |
+|--------|-----------|----------|---------|-------------|-------------|
+| `provider_id` | `INT` (`SERIAL`) | `NO` | `nextval(...)` | `PK` | Provider surrogate identifier |
+| `name` | `VARCHAR(150)` | `NO` | None | None | Registered legal facility name |
+| `provider_type`| `VARCHAR(50)` | `NO` | None | `CHECK` | Category: `GARAGE`, `HOSPITAL`, `DIAGNOSTIC_CENTER`, `CONTRACTOR` |
+| `license_no` | `VARCHAR(50)` | `NO` | None | `UNIQUE` | State trade / operating license identifier |
+| `city` | `VARCHAR(100)` | `NO` | None | None | Operational municipal location |
+| `contact` | `VARCHAR(50)` | `NO` | None | None | Official dispatch contact phone |
+| `is_network_partner` | `BOOLEAN` | `NO` | `TRUE` | None | Cashless settlement eligibility indicator |
+
+---
+
+### 6.3 `repair_estimate`
+Itemized repair quotes submitted by service providers for motor/property claims.
+- **Primary Key:** `estimate_id` (`SERIAL`)
+- **Foreign Keys:** `claim_id` REFERENCES `claim(claim_id)` ON DELETE CASCADE, `provider_id` REFERENCES `service_provider(provider_id)` ON DELETE RESTRICT
+
+| Column | Data Type | Nullable | Default | Constraints | Description |
+|--------|-----------|----------|---------|-------------|-------------|
+| `estimate_id` | `INT` (`SERIAL`) | `NO` | `nextval(...)` | `PK` | Estimate surrogate identifier |
+| `claim_id` | `INT` | `NO` | None | `FK` | Subject claim |
+| `provider_id` | `INT` | `NO` | None | `FK` | Facility issuing quotation |
+| `parts_cost` | `NUMERIC(12,2)` | `NO` | None | `CHECK >= 0`| Replacement parts component cost |
+| `labor_cost` | `NUMERIC(12,2)` | `NO` | None | `CHECK >= 0`| Fitting and service labor cost |
+| `total_estimate` | `NUMERIC(12,2)` | `NO` | `GENERATED` | `STORED` | Computed total (`parts_cost + labor_cost`) |
+| `estimate_date` | `DATE` | `NO` | `CURRENT_DATE` | None | Date quotation generated |
+| `status` | `VARCHAR(20)` | `NO` | `'SUBMITTED'` | `CHECK` | State: `SUBMITTED`, `APPROVED`, `REJECTED`, `ADJUSTED` |
+
+---
+
+### 6.4 `app_user`
+Role-based authentication entity mapping platform accounts to stakeholders.
+- **Primary Key:** `user_id` (`SERIAL`)
+- **Foreign Keys:** `customer_id` REFERENCES `customer`, `agent_id` REFERENCES `agent`, `employee_id` REFERENCES `employee`
+
+| Column | Data Type | Nullable | Default | Constraints | Description |
+|--------|-----------|----------|---------|-------------|-------------|
+| `user_id` | `INT` (`SERIAL`) | `NO` | `nextval(...)` | `PK` | User surrogate identifier |
+| `username` | `VARCHAR(50)` | `NO` | None | `UNIQUE` | Platform login identifier |
+| `password_hash`| `VARCHAR(255)`| `NO` | None | None | Standard SHA-256 password digest |
+| `role` | `VARCHAR(30)` | `NO` | None | `CHECK` | Role: `CUSTOMER`, `AGENT`, `CLAIMS_OFFICER`, `MANAGER` |
+| `customer_id` | `INT` | `YES` | None | `FK` | Populated for `CUSTOMER` role |
+| `agent_id` | `INT` | `YES` | None | `FK` | Populated for `AGENT` role |
+| `employee_id` | `INT` | `YES` | None | `FK` | Populated for `CLAIMS_OFFICER` and `MANAGER` roles |
+| `created_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | None | Account creation timestamp |
+

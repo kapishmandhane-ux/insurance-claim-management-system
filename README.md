@@ -158,7 +158,7 @@ pytest -v
 
 ## 5. Database Schema & Business Rules
 
-### 17 Normalized Entities
+### 21 Normalized Entities (Phase 1 + Phase 2)
 1. `customer`: Insured clients and contact details.
 2. `agent`: Certified brokers distributing policies.
 3. `policy_type`: Product lines (`Motor`, `Health`, `Home`, `Life`).
@@ -176,6 +176,10 @@ pytest -v
 15. `decision`: Formal managerial adjudication (`APPROVED` or `REJECTED`).
 16. `payment`: Settlement disbursement records.
 17. `rejection`: Repudiation notices with documented denial reasons.
+18. `claim_status_history`: **[Phase 2]** Chronological audit trail of all state transitions.
+19. `service_provider`: **[Phase 2]** Network partner repair garages, hospitals, and diagnostic centers.
+20. `repair_estimate`: **[Phase 2]** Itemized repair quotes (parts + labor costs).
+21. `app_user`: **[Phase 2]** Role-based platform stakeholder logins with SHA-256 digests.
 
 ### Enforced Triggers (PL/pgSQL)
 - **T1 (`fn_check_beneficiary_shares`):** Sum of beneficiary shares per policy $\le 100\%$.
@@ -185,12 +189,12 @@ pytest -v
 - **T5 (`fn_check_payment_decision`, `fn_check_rejection_decision`):** Payments only allowed for `APPROVED` decisions; rejections only for `REJECTED` decisions. Mutually exclusive.
 - **T6 (`fn_check_payment_amount`):** Payment amount cannot exceed $\min(\text{assessed\_amount}, \text{sum\_insured})$.
 - **T7 (`fn_sync_claim_status_*`):** Synchronizes `claim.status` across lifecycle states (`SUBMITTED` &rarr; `DOCUMENTS_PENDING` &rarr; `UNDER_INSPECTION` &rarr; `UNDER_INVESTIGATION` &rarr; `ASSESSED` &rarr; `APPROVED`/`REJECTED` &rarr; `SETTLED`).
-
-*Design Note: Claims where the incident date falls outside policy dates or where the claimed amount exceeds sum insured are intentionally allowed into the database and flagged via Analytical Report R1 to enable portfolio risk reporting.*
+- **T8 [Phase 2] (`fn_log_claim_status_change`):** Automatically appends transition events to `claim_status_history`.
+- **T9 [Phase 2] (`fn_check_assessment_estimate_match`):** Validates linked garage estimates and enforces `assessed_amount <= total_estimate`.
 
 ---
 
-## 6. Analytical SQL Reports
+## 6. Analytical SQL Reports & Phase 2 Views
 
 | Report | View / Function Name | Technical SQL Concept | Description |
 |--------|----------------------|-----------------------|-------------|
@@ -203,23 +207,33 @@ pytest -v
 | **R7** | `v_investigation_vs_decision` | Multi-table outer joins | Cross-tabulates fraud investigation findings with final decision |
 | **R8** | `v_expired_policy_claims`, `v_claims_exceeding_coverage` | View-on-View filtering | Specialized audit views isolating high-risk ineligible claims |
 | **R9** | `v_policy_status_derived` + `refresh_policy_status()` | Batch `UPDATE ... FROM` | Derives active/lapsed/expired policy health and synchronizes database |
+| **Phase 2 SLA** | `v_claim_turnaround_sla` | Date arithmetic + Conditional flags | Tracks milestone elapsed days & flags SLA breaches |
+| **Phase 2 Durations** | `v_stage_duration_analysis` | `LEAD()` Window Function | Computes average days spent in each lifecycle workflow stage |
+| **Phase 2 Fraud** | `v_fraud_scoring` | Multi-CTE quantitative scoring | Evaluates early loss, severity, frequency, and document integrity |
 
 ---
 
-## 7. Frontend Interface (Phase 1)
+## 7. Frontend Interface
 
-Served statically by FastAPI at `http://localhost:8000/`:
-1. **Executive Dashboard (`index.html`):** Real-time summary metrics, status breakdown badges, and quick links to open claims.
-2. **Claims Registry (`claims.html`):** Searchable, filterable claims table with status filter, officer filter, and interactive "File New Claim" modal.
-3. **Claim Dossier & Timeline (`claim.html`):** Comprehensive view of an individual claim featuring an interactive 7-stage vertical workflow timeline, eligibility card, evidentiary documents list, and action modals (Upload Doc, Verify Doc, Adjuster Inspection, Open Investigation, Loss Assessment, Adjudicate Decision).
-4. **Reports Explorer (`reports.html`):** Interactive SQL report runner allowing instant visualization and tabular rendering of reports R1 through R9 with configurable SLA thresholds.
+1. **React Phase 2 Enterprise Application (`http://localhost:8000/`):**
+   - Built with React 18, Vite, Lucide Icons, and Chart.js.
+   - **Role Switcher**: Instant switching between Customer, Agent, Claims Officer, and Manager.
+   - **Officer Workbench**: Pipeline triage board with one-click document verification, inspection entry, and managerial settlement decisions.
+   - **Interactive Charts**: Real-time visual donut charts, milestone SLA bars, and fraud risk distributions.
+   - **Claim Filing Wizard**: Multi-step interactive claim submission.
+   - **Service Network Explorer**: Directory of cashless network garages with estimate submissions.
+2. **Phase 1 Legacy Minimal UI (`http://localhost:8000/legacy`):**
+   - Available for backwards compatibility and digital assignment grading comparison.
 
 ---
 
 ## 8. Documentation References
 
-For exhaustive project details, refer to the following documentation files in `/docs`:
-- [`docs/ER_DIAGRAM.md`](file:///d:/db%20pro/docs/ER_DIAGRAM.md): Mermaid entity relationship diagram with all 17 tables, foreign keys, and cardinalities.
-- [`docs/DATA_DICTIONARY.md`](file:///d:/db%20pro/docs/DATA_DICTIONARY.md): Complete table-by-table specifications, columns, data types, nullability, defaults, triggers, and indexes.
-- [`docs/ASSUMPTIONS.md`](file:///d:/db%20pro/docs/ASSUMPTIONS.md): Documented design assumptions, `[ADDED]` schema attributes, and PostgreSQL portability notes.
+For exhaustive project details, refer to the documentation files in `/docs`:
+- [`docs/PROJECT_REPORT.md`](file:///d:/db%20pro/docs/PROJECT_REPORT.md): Academic digital assignment report formatted for VIT submission.
+- [`docs/PRESENTATION_GUIDE.md`](file:///d:/db%20pro/docs/PRESENTATION_GUIDE.md): Slide-by-slide presentation deck outline and viva defense guide.
+- [`docs/PERFORMANCE_BENCHMARK.md`](file:///d:/db%20pro/docs/PERFORMANCE_BENCHMARK.md): `EXPLAIN (ANALYZE, BUFFERS)` execution plans on all 13 reports (< 3.6 ms).
+- [`docs/ER_DIAGRAM.md`](file:///d:/db%20pro/docs/ER_DIAGRAM.md): Mermaid ER diagram with all 21 entities and cardinalities.
+- [`docs/DATA_DICTIONARY.md`](file:///d:/db%20pro/docs/DATA_DICTIONARY.md): Comprehensive schema specifications, constraints, triggers, and indexes.
+- [`docs/ASSUMPTIONS.md`](file:///d:/db%20pro/docs/ASSUMPTIONS.md): Architectural decisions, column additions, and portability notes.
 - [`docs/QUERIES.md`](file:///d:/db%20pro/docs/QUERIES.md): Full query definitions and real terminal outputs executed against `insurance_db`.

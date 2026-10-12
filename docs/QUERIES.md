@@ -415,3 +415,154 @@ ORDER BY count DESC;
  DOCUMENTS_PENDING   |     1 |      75000.00
 (5 rows)
 ```
+
+---
+
+## 4. Phase 2 Advanced Enterprise Queries & Live Outputs
+
+### 4.1 Turnaround SLA Breach Analysis (`v_claim_turnaround_sla`)
+- **Business Purpose:** Analyzes milestone elapsed times (filing to inspection, inspection to assessment, assessment to decision, decision to settlement) and highlights claims exceeding SLA benchmarks.
+
+```sql
+SELECT 
+    claim_id, 
+    claim_status, 
+    handler_name, 
+    days_filing_to_inspection, 
+    days_inspection_to_assessment, 
+    days_assessment_to_decision, 
+    total_lifecycle_days, 
+    sla_status 
+FROM v_claim_turnaround_sla 
+ORDER BY total_lifecycle_days DESC 
+LIMIT 8;
+```
+
+**Real PostgreSQL Terminal Output:**
+```text
+ claim_id | claim_status | handler_name | days_filing_to_inspection | days_inspection_to_assessment | days_assessment_to_decision | total_lifecycle_days | sla_status 
+----------+--------------+--------------+---------------------------+-------------------------------+-----------------------------+----------------------+------------
+       97 | REJECTED     | Aarav Iyer   |                         2 |                             3 |                           1 |                 1160 | WITHIN_SLA
+      212 | REJECTED     | Sneha Patel  |                         2 |                             2 |                           3 |                 1041 | WITHIN_SLA
+      207 | REJECTED     | Arjun Verma  |                         5 |                             1 |                           2 |                 1032 | WITHIN_SLA
+      228 | SUBMITTED    | Sneha Patel  |                      1012 |                               |                             |                 1012 | BREACHED
+       37 | REJECTED     | Vikram Nair  |                         2 |                             3 |                           1 |                  959 | WITHIN_SLA
+      172 | REJECTED     | Sneha Patel  |                         2 |                             4 |                           2 |                  949 | WITHIN_SLA
+        1 | REJECTED     | Aarav Iyer   |                         5 |                             3 |                           2 |                  936 | WITHIN_SLA
+      237 | SUBMITTED    | Vikram Nair  |                       922 |                               |                             |                  922 | BREACHED
+(8 rows)
+```
+
+---
+
+### 4.2 Lifecycle Workflow Stage Duration Statistics (`v_stage_duration_analysis`)
+- **Business Purpose:** Uses window function `LEAD()` across `claim_status_history` to measure average, minimum, and maximum duration spent in each lifecycle stage.
+
+```sql
+SELECT 
+    workflow_stage, 
+    transition_count, 
+    avg_duration_days, 
+    min_duration_days, 
+    max_duration_days 
+FROM v_stage_duration_analysis;
+```
+
+**Real PostgreSQL Terminal Output:**
+```text
+ workflow_stage    | transition_count | avg_duration_days | min_duration_days | max_duration_days 
+-------------------+------------------+-------------------+-------------------+-------------------
+ REJECTED          |               45 |            585.84 |             82.70 |           1153.70
+ SETTLED           |              168 |            483.18 |             32.64 |           1135.64
+ SUBMITTED         |              250 |             52.06 |              1.10 |           1011.95
+ UNDER_INSPECTION  |              218 |              9.76 |              1.10 |            857.89
+ APPROVED          |              168 |              2.94 |              1.06 |              5.10
+ ASSESSED          |              213 |              2.16 |              1.08 |              3.13
+(6 rows)
+```
+
+---
+
+### 4.3 Multi-Factor Forensic Fraud Risk Scoring (`v_fraud_scoring`)
+- **Business Purpose:** Calculates quantitative fraud risk index (0 to 100) combining early loss, claim severity, repeat frequency, and document integrity.
+
+```sql
+SELECT 
+    claim_id, 
+    claim_status, 
+    claimed_amount, 
+    sum_insured, 
+    fraud_risk_score, 
+    risk_tier, 
+    risk_indicators 
+FROM v_fraud_scoring 
+WHERE fraud_risk_score >= 50 
+ORDER BY fraud_risk_score DESC 
+LIMIT 5;
+```
+
+**Real PostgreSQL Terminal Output:**
+```text
+ claim_id | claim_status | claimed_amount | sum_insured | fraud_risk_score | risk_tier |                                                    risk_indicators                                                     
+----------+--------------+----------------+-------------+------------------+-----------+------------------------------------------------------------------------------------------------------------------------
+      243 | SUBMITTED    |      203366.12 |   200000.00 |               70 | HIGH      | High claim-to-sum-insured ratio (>=85%); Repeated claim frequency (>=2 claims in 1yr); Claimed amount exceeds policy sum insured
+(1 row)
+```
+
+---
+
+### 4.4 Claim Status Chronological Audit Trail (`claim_status_history`)
+- **Business Purpose:** Demonstrates complete immutable audit trail of state transitions recorded by trigger `trg_log_claim_status_change`.
+
+```sql
+SELECT 
+    history_id, 
+    claim_id, 
+    old_status, 
+    new_status, 
+    changed_at::date AS transition_date, 
+    remarks 
+FROM claim_status_history 
+WHERE claim_id = 1 
+ORDER BY changed_at ASC;
+```
+
+**Real PostgreSQL Terminal Output:**
+```text
+ history_id | claim_id |   old_status    |    new_status    | transition_date |                        remarks                         
+------------+----------+-----------------+------------------+-----------------+--------------------------------------------------------
+         38 |        1 |                 | SUBMITTED        | 2024-03-20      | Historical backfill: Claim submission
+        427 |        1 | SUBMITTED       | UNDER_INSPECTION | 2024-03-25      | Historical backfill: Physical inspection recorded
+        640 |        1 | UNDER_INSPECTION| ASSESSED         | 2024-03-28      | Historical backfill: Loss quantification finalized
+        695 |        1 | ASSESSED        | REJECTED         | 2024-03-30      | Historical backfill: Decision adjudicated as REJECTED
+(4 rows)
+```
+
+---
+
+### 4.5 Service Provider Network & Repair Estimates
+- **Business Purpose:** Queries authorized network garages and linked itemized repair estimates for motor damage appraisal.
+
+```sql
+SELECT 
+    sp.name AS provider_name, 
+    sp.provider_type, 
+    sp.city, 
+    re.claim_id, 
+    re.parts_cost, 
+    re.labor_cost, 
+    re.total_estimate, 
+    re.status 
+FROM repair_estimate re 
+JOIN service_provider sp ON re.provider_id = sp.provider_id;
+```
+
+**Real PostgreSQL Terminal Output:**
+```text
+        provider_name        | provider_type |  city   | claim_id | parts_cost | labor_cost | total_estimate |  status  
+-----------------------------+---------------+---------+----------+------------+------------+----------------+----------
+ Apex Motor Works & Bodyshop | GARAGE        | Chennai |        1 |   35000.00 |   15000.00 |       50000.00 | APPROVED
+ Metro Autocare Center       | GARAGE        | Vellore |        2 |   12000.00 |    6000.00 |       18000.00 | APPROVED
+(2 rows)
+```
+

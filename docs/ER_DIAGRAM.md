@@ -24,6 +24,14 @@ erDiagram
     ASSESSMENT ||--|| DECISION : "adjudicates"
     DECISION ||--o| PAYMENT : "disburses (if APPROVED)"
     DECISION ||--o| REJECTION : "issues (if REJECTED)"
+    CLAIM ||--o{ CLAIM_STATUS_HISTORY : "audits transition"
+    EMPLOYEE ||--o{ CLAIM_STATUS_HISTORY : "triggers"
+    SERVICE_PROVIDER ||--o{ REPAIR_ESTIMATE : "quotes repairs"
+    CLAIM ||--o{ REPAIR_ESTIMATE : "receives quote"
+    REPAIR_ESTIMATE ||--o| ASSESSMENT : "substantiates"
+    CUSTOMER ||--o| APP_USER : "logs in as"
+    AGENT ||--o| APP_USER : "logs in as"
+    EMPLOYEE ||--o| APP_USER : "logs in as"
 
     CUSTOMER {
         int customer_id PK
@@ -159,6 +167,48 @@ erDiagram
         int decision_id FK, UK
         string reason
     }
+
+    CLAIM_STATUS_HISTORY {
+        int history_id PK
+        int claim_id FK
+        string old_status
+        string new_status
+        timestamptz changed_at
+        int changed_by FK
+        string remarks
+    }
+
+    SERVICE_PROVIDER {
+        int provider_id PK
+        string name
+        string provider_type
+        string license_no UK
+        string city
+        string contact
+        boolean is_network_partner
+    }
+
+    REPAIR_ESTIMATE {
+        int estimate_id PK
+        int claim_id FK
+        int provider_id FK
+        numeric parts_cost
+        numeric labor_cost
+        numeric total_estimate
+        date estimate_date
+        string status
+    }
+
+    APP_USER {
+        int user_id PK
+        string username UK
+        string password_hash
+        string role
+        int customer_id FK
+        int agent_id FK
+        int employee_id FK
+        timestamptz created_at
+    }
 ```
 
 ---
@@ -186,3 +236,9 @@ erDiagram
 | `assessment` | `decision` | 1 : 1 | Exactly one final decision per loss assessment. |
 | `decision` | `payment` | 1 : 0..1 | Settlement payout disbursed only for APPROVED decisions. |
 | `decision` | `rejection` | 1 : 0..1 | Repudiation notice issued only for REJECTED decisions. |
+| `claim` | `claim_status_history` | 1 : 1..* | Chronological state transitions recorded upon every claim lifecycle event. |
+| `service_provider` | `repair_estimate` | 1 : 0..* | Itemized repair estimates submitted by authorized partner garages/centers. |
+| `claim` | `repair_estimate` | 1 : 0..* | Repair quotations submitted in support of motor/property damage appraisal. |
+| `repair_estimate` | `assessment` | 1 : 0..1 | (Optional) Estimate justifying loss quantification; ceiling enforced by trigger. |
+| `customer`/`agent`/`employee` | `app_user` | 1 : 0..1 | Role-based authentication account mapped to stakeholder domain. |
+

@@ -165,7 +165,7 @@ def get_claim_detail(claim_id: int):
             # 7. Loss Assessments
             cur.execute(
                 """
-                SELECT asm.assessment_id, asm.inspection_id, asm.investigation_id,
+                SELECT asm.assessment_id, asm.inspection_id, asm.investigation_id, asm.estimate_id,
                        asm.assessed_amount, asm.assessment_date
                 FROM assessment asm
                 JOIN inspection insp ON asm.inspection_id = insp.inspection_id
@@ -203,6 +203,46 @@ def get_claim_detail(claim_id: int):
                     (decision["decision_id"],)
                 )
                 rejection = cur.fetchone()
+
+            # 9. Phase 2: Fraud Scoring Record
+            cur.execute(
+                """
+                SELECT fraud_risk_score, risk_tier, risk_indicators,
+                       days_since_policy_start, claimed_to_sum_insured_pct, repeat_claims_1yr
+                FROM v_fraud_scoring
+                WHERE claim_id = %s;
+                """,
+                (claim_id,)
+            )
+            fraud_scoring = cur.fetchone()
+
+            # 10. Phase 2: Repair Estimates (Garages / Service Providers)
+            cur.execute(
+                """
+                SELECT re.estimate_id, re.claim_id, re.provider_id, sp.name AS provider_name,
+                       re.parts_cost, re.labor_cost, re.total_estimate, re.estimate_date, re.status
+                FROM repair_estimate re
+                JOIN service_provider sp ON re.provider_id = sp.provider_id
+                WHERE re.claim_id = %s
+                ORDER BY re.estimate_id DESC;
+                """,
+                (claim_id,)
+            )
+            repair_estimates = cur.fetchall()
+
+            # 11. Phase 2: Status History Audit Trail
+            cur.execute(
+                """
+                SELECT h.history_id, h.claim_id, h.old_status, h.new_status, h.changed_at,
+                       h.changed_by, e.name AS employee_name, h.remarks
+                FROM claim_status_history h
+                LEFT JOIN employee e ON h.changed_by = e.employee_id
+                WHERE h.claim_id = %s
+                ORDER BY h.changed_at ASC, h.history_id ASC;
+                """,
+                (claim_id,)
+            )
+            status_history = cur.fetchall()
 
             return {
                 "claim": claim,
@@ -247,7 +287,10 @@ def get_claim_detail(claim_id: int):
                 "assessments": assessments,
                 "decision": decision,
                 "payment": payment,
-                "rejection": rejection
+                "rejection": rejection,
+                "fraud_scoring": fraud_scoring,
+                "status_history": status_history,
+                "repair_estimates": repair_estimates
             }
 
 @router.post("/claims", status_code=201)
@@ -394,14 +437,15 @@ def create_assessment(claim_id: int, payload: AssessmentCreate):
     with get_db() as conn:
         with conn.cursor() as cur:
             # Trigger T3 verifies assessment investigation matches inspection claim
+            # Trigger fn_check_assessment_estimate_match validates estimate match and amount ceiling
             adate = payload.assessment_date or date.today()
             cur.execute(
                 """
-                INSERT INTO assessment (inspection_id, investigation_id, assessed_amount, assessment_date)
-                VALUES (%s, %s, %s, %s)
-                RETURNING assessment_id, inspection_id, investigation_id, assessed_amount, assessment_date;
+                INSERT INTO assessment (inspection_id, investigation_id, estimate_id, assessed_amount, assessment_date)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING assessment_id, inspection_id, investigation_id, estimate_id, assessed_amount, assessment_date;
                 """,
-                (payload.inspection_id, payload.investigation_id, payload.assessed_amount, adate)
+                (payload.inspection_id, payload.investigation_id, payload.estimate_id, payload.assessed_amount, adate)
             )
             # Trigger T7 auto-syncs claim.status to ASSESSED
             return cur.fetchone()

@@ -12,13 +12,14 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.routers import (
     health, customers, agents, employees,
-    policies, assets, incidents, claims, reports
+    policies, assets, incidents, claims, reports,
+    auth, service_providers, history
 )
 
 app = FastAPI(
     title="Insurance Claim Management System",
     description="Relational database tracking insurance claims from submission to settlement. Enforces 3NF and business rules in PostgreSQL 16 using RAW SQL.",
-    version="1.0.0",
+    version="2.0.0",
     docs_url="/docs",
     redoc_url="/redoc"
 )
@@ -34,6 +35,7 @@ app.add_middleware(
 
 # Register API Routers
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(customers.router)
 app.include_router(agents.router)
 app.include_router(employees.router)
@@ -41,15 +43,33 @@ app.include_router(policies.router)
 app.include_router(assets.router)
 app.include_router(incidents.router)
 app.include_router(claims.router)
+app.include_router(service_providers.router)
+app.include_router(history.router)
 app.include_router(reports.router)
 
 # Mount Frontend static files
 frontend_dir = Path(__file__).resolve().parent.parent.parent / "frontend"
+dist_dir = Path(__file__).resolve().parent.parent.parent / "frontend-react" / "dist"
+
+# 1. Mount React build assets if available
+if dist_dir.exists() and (dist_dir / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(dist_dir / "assets")), name="react_assets")
+
+    @app.get("/", include_in_schema=False)
+    def serve_react_root():
+        return FileResponse(dist_dir / "index.html")
+
+elif frontend_dir.exists():
+    @app.get("/", include_in_schema=False)
+    def serve_index():
+        return FileResponse(frontend_dir / "index.html")
+
+# 2. Preserve Phase 1 minimal HTML pages
 if frontend_dir.exists():
     app.mount("/static", StaticFiles(directory=str(frontend_dir)), name="static")
 
-    @app.get("/", include_in_schema=False)
-    def serve_index():
+    @app.get("/legacy", include_in_schema=False)
+    def serve_legacy_index():
         return FileResponse(frontend_dir / "index.html")
 
     @app.get("/claims.html", include_in_schema=False)

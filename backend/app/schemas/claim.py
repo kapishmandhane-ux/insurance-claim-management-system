@@ -33,6 +33,7 @@ class InvestigationClose(BaseModel):
 class AssessmentCreate(BaseModel):
     inspection_id: int
     investigation_id: Optional[int] = None
+    estimate_id: Optional[int] = None
     assessed_amount: float = Field(..., ge=0)
     assessment_date: Optional[date] = None
 
@@ -70,3 +71,6 @@ class ClaimDetailResponse(BaseModel):
     decision: Optional[Dict[str, Any]] = None
     payment: Optional[Dict[str, Any]] = None
     rejection: Optional[Dict[str, Any]] = None
+    fraud_scoring: Optional[Dict[str, Any]] = None
+    status_history: Optional[List[Dict[str, Any]]] = None
+    repair_estimates: Optional[List[Dict[str, Any]]] = None
