@@ -3,10 +3,14 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 class ClaimCreate(BaseModel):
-    incident_id: int
-    employee_id: int
+    incident_id: Optional[int] = None
+    policy_no: Optional[str] = None
+    employee_id: Optional[int] = 1
     claimed_amount: float = Field(..., gt=0)
     filed_date: Optional[date] = None
+    incident_type: Optional[str] = "Collision"
+    location: Optional[str] = "Chennai"
+    incident_date: Optional[date] = None
 
 class ClaimSubmitByPolicy(BaseModel):
     policy_no: str

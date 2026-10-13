@@ -3,6 +3,14 @@ Pytest configuration and fixtures for testing against real PostgreSQL test datab
 """
 
 import os
+import sys
+from pathlib import Path
+
+# Ensure workspace root is in sys.path for direct pytest invocation
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 import pytest
 from psycopg import connect
 from psycopg.rows import dict_row

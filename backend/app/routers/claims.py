@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 from backend.app.db import get_db
 from backend.app.schemas.claim import (
-    ClaimCreate, DocumentCreate, DocumentVerify,
+    ClaimCreate, ClaimSubmitByPolicy, DocumentCreate, DocumentVerify,
     InspectionCreate, InvestigationCreate, InvestigationClose,
     AssessmentCreate, DecisionCreate, ClaimResponse, ClaimDetailResponse
 )
@@ -301,21 +301,86 @@ def get_claim_detail(claim_id: int):
                 "repair_estimates": repair_estimates
             }
 
+def _resolve_incident_id(cur, payload) -> int:
+    if getattr(payload, "incident_id", None):
+        return payload.incident_id
+
+    policy_no = getattr(payload, "policy_no", None)
+    if not policy_no:
+        raise HTTPException(status_code=400, detail="Either incident_id or policy_no must be provided to file a claim.")
+
+    cur.execute("SELECT policy_no, sum_insured FROM policy WHERE policy_no = %s;", (policy_no,))
+    pol = cur.fetchone()
+    if not pol:
+        raise HTTPException(status_code=404, detail=f"Policy '{policy_no}' not found")
+
+    cur.execute("SELECT asset_id FROM asset WHERE policy_no = %s LIMIT 1;", (policy_no,))
+    ast = cur.fetchone()
+    if ast:
+        asset_id = ast["asset_id"]
+    else:
+        cur.execute(
+            """
+            INSERT INTO asset (policy_no, asset_type, description, value)
+            VALUES (%s, 'General Insured Asset', %s, %s)
+            RETURNING asset_id;
+            """,
+            (policy_no, f"Asset insured under policy {policy_no}", pol["sum_insured"])
+        )
+        asset_id = cur.fetchone()["asset_id"]
+
+    f_date = payload.filed_date or date.today()
+    i_date = getattr(payload, "incident_date", None) or f_date
+    if i_date > f_date:
+        i_date = f_date
+
+    inc_type = getattr(payload, "incident_type", "Collision") or "Collision"
+    loc = getattr(payload, "location", "Chennai") or "Chennai"
+
+    cur.execute(
+        """
+        INSERT INTO incident (asset_id, incident_date, incident_type, location)
+        VALUES (%s, %s, %s, %s)
+        RETURNING incident_id;
+        """,
+        (asset_id, i_date, inc_type, loc)
+    )
+    return cur.fetchone()["incident_id"]
+
+def _create_claim_record(cur, incident_id: int, employee_id: int, filed_date: date, claimed_amount: float):
+    emp_id = employee_id or 1
+    cur.execute("SELECT employee_id FROM employee WHERE employee_id = %s;", (emp_id,))
+    if not cur.fetchone():
+        cur.execute("SELECT employee_id FROM employee WHERE role = 'CLAIMS_OFFICER' LIMIT 1;")
+        row = cur.fetchone()
+        emp_id = row["employee_id"] if row else 1
+
+    # Trigger T2 verifies filed_date >= incident_date
+    cur.execute(
+        """
+        INSERT INTO claim (incident_id, employee_id, filed_date, claimed_amount, status)
+        VALUES (%s, %s, %s, %s, 'SUBMITTED')
+        RETURNING claim_id, incident_id, employee_id, filed_date, claimed_amount, status;
+        """,
+        (incident_id, emp_id, filed_date, claimed_amount)
+    )
+    return cur.fetchone()
+
 @router.post("/claims", status_code=201)
 def file_claim(payload: ClaimCreate):
     with get_db() as conn:
         with conn.cursor() as cur:
+            incident_id = _resolve_incident_id(cur, payload)
             f_date = payload.filed_date or date.today()
-            # Trigger T2 verifies filed_date >= incident_date
-            cur.execute(
-                """
-                INSERT INTO claim (incident_id, employee_id, filed_date, claimed_amount, status)
-                VALUES (%s, %s, %s, %s, 'SUBMITTED')
-                RETURNING claim_id, incident_id, employee_id, filed_date, claimed_amount, status;
-                """,
-                (payload.incident_id, payload.employee_id, f_date, payload.claimed_amount)
-            )
-            return cur.fetchone()
+            return _create_claim_record(cur, incident_id, payload.employee_id or 1, f_date, payload.claimed_amount)
+
+@router.post("/claims/submit", status_code=201)
+def submit_claim_by_policy(payload: ClaimSubmitByPolicy):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            incident_id = _resolve_incident_id(cur, payload)
+            f_date = payload.filed_date or date.today()
+            return _create_claim_record(cur, incident_id, payload.employee_id or 1, f_date, payload.claimed_amount)
 
 # -----------------------------------------------------------------------------
 # Claim Workflow: Documents & Verification

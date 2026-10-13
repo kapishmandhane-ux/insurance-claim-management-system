@@ -15,6 +15,8 @@ export default defineConfig({
       '/documents': 'http://127.0.0.1:8000',
       '/inspections': 'http://127.0.0.1:8000',
       '/assessments': 'http://127.0.0.1:8000',
+      '/investigations': 'http://127.0.0.1:8000',
+      '/history': 'http://127.0.0.1:8000',
       '/service-providers': 'http://127.0.0.1:8000',
       '/reports': 'http://127.0.0.1:8000',
       '/auth': 'http://127.0.0.1:8000',

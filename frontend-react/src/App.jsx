@@ -86,8 +86,14 @@ export default function App() {
     sum_insured: 500000
   });
   const [claimForm, setClaimForm] = useState({
-    incident_id: 1, employee_id: 1, claimed_amount: 35000,
-    filed_date: new Date().toISOString().split('T')[0]
+    policy_no: '',
+    incident_type: 'Collision',
+    location: 'Chennai Central',
+    incident_date: new Date().toISOString().split('T')[0],
+    claimed_amount: 35000,
+    filed_date: new Date().toISOString().split('T')[0],
+    employee_id: 1,
+    incident_id: ''
   });
   const [incidentForm, setIncidentForm] = useState({
     asset_id: 1, incident_date: new Date().toISOString().split('T')[0],
@@ -95,6 +101,8 @@ export default function App() {
   });
   const [premiumForm, setPremiumForm] = useState({ policy_no: '', amount: 15000, mode: 'UPI' });
   const [inspectionForm, setInspectionForm] = useState({ employee_id: 2, findings: 'Vehicle physical inspection confirmed accidental impact on rear bumper and chassis alignment.' });
+  const [investigationForm, setInvestigationForm] = useState({ reason: 'Suspicion of staged damage and inflated repair quote discrepancy.' });
+  const [closeInvForm, setCloseInvForm] = useState({ outcome: 'Cleared: Forensic inspection confirmed authentic collision impact and legitimate loss.' });
   const [assessmentForm, setAssessmentForm] = useState({ inspection_id: 1, estimate_id: '', assessed_amount: 25000 });
   const [decisionForm, setDecisionForm] = useState({ outcome: 'APPROVED', amount_paid: 25000, reason: 'Loss verified under full comprehensive policy coverage terms.' });
   const [estimateForm, setEstimateForm] = useState({ provider_id: 1, parts_cost: 18000, labor_cost: 7000 });
@@ -320,15 +328,27 @@ export default function App() {
   const handleFileClaim = async (e) => {
     e.preventDefault();
     try {
+      const payload = {
+        claimed_amount: Number(claimForm.claimed_amount),
+        filed_date: claimForm.filed_date,
+        employee_id: Number(claimForm.employee_id) || 1
+      };
+      if (claimForm.policy_no) {
+        payload.policy_no = claimForm.policy_no;
+        payload.incident_type = claimForm.incident_type || 'Collision';
+        payload.location = claimForm.location || 'Chennai';
+        payload.incident_date = claimForm.incident_date || claimForm.filed_date;
+      } else if (claimForm.incident_id) {
+        payload.incident_id = Number(claimForm.incident_id);
+      } else {
+        showToast('Please select or specify a policy number', 'error');
+        return;
+      }
+
       const res = await fetch(`${API_BASE}/claims`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          incident_id: Number(claimForm.incident_id),
-          employee_id: 1,
-          claimed_amount: Number(claimForm.claimed_amount),
-          filed_date: claimForm.filed_date
-        })
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         const created = await res.json();
@@ -496,6 +516,126 @@ export default function App() {
     }
   };
 
+  const handleCreateEstimate = async (e) => {
+    e.preventDefault();
+    if (!modalTarget) return; // claim_id
+    try {
+      const res = await fetch(`${API_BASE}/claims/${modalTarget}/estimates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider_id: Number(estimateForm.provider_id) || (serviceProviders[0]?.provider_id || 1),
+          parts_cost: Number(estimateForm.parts_cost),
+          labor_cost: Number(estimateForm.labor_cost),
+          status: 'APPROVED'
+        })
+      });
+      if (res.ok) {
+        showToast('Itemized repair estimate submitted successfully!');
+        setModalType(null);
+        if (selectedClaimId) fetchClaimDetail(selectedClaimId);
+        fetchClaims();
+      } else {
+        const err = await res.json();
+        showToast(err.detail || 'Estimate rejected', 'error');
+      }
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
+  };
+
+  const handleOpenInvestigation = async (e) => {
+    e.preventDefault();
+    if (!modalTarget) return; // claim_id
+    try {
+      const res = await fetch(`${API_BASE}/claims/${modalTarget}/investigations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: investigationForm.reason })
+      });
+      if (res.ok) {
+        showToast('Forensic investigation opened! Claim status → UNDER_INVESTIGATION');
+        setModalType(null);
+        if (selectedClaimId) fetchClaimDetail(selectedClaimId);
+        fetchClaims();
+      } else {
+        const err = await res.json();
+        showToast(err.detail || 'Failed to open inquiry', 'error');
+      }
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
+  };
+
+  const handleCloseInvestigation = async (e) => {
+    e.preventDefault();
+    if (!modalTarget) return; // investigation_id
+    try {
+      const res = await fetch(`${API_BASE}/investigations/${modalTarget}/close`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outcome: closeInvForm.outcome })
+      });
+      if (res.ok) {
+        showToast('Forensic inquiry concluded successfully!');
+        setModalType(null);
+        if (selectedClaimId) fetchClaimDetail(selectedClaimId);
+        fetchClaims();
+      } else {
+        const err = await res.json();
+        showToast(err.detail || 'Failed to close inquiry', 'error');
+      }
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
+  };
+
+  const openAssessmentModal = async (claimId) => {
+    let detail = claimDetail;
+    if (!detail || detail.claim?.claim_id !== claimId) {
+      const res = await fetch(`${API_BASE}/claims/${claimId}`);
+      if (res.ok) {
+        detail = await res.json();
+        setClaimDetail(detail);
+      }
+    }
+    const defaultInspId = detail?.inspections?.[0]?.inspection_id || 1;
+    const defaultEstId = detail?.repair_estimates?.[0]?.estimate_id || '';
+    const defaultAmount = detail?.repair_estimates?.[0]?.total_estimate || detail?.claim?.claimed_amount || 25000;
+
+    setAssessmentForm({
+      inspection_id: defaultInspId,
+      estimate_id: defaultEstId,
+      assessed_amount: defaultAmount
+    });
+    setModalTarget(claimId);
+    setModalType('assess_claim');
+  };
+
+  const openDecisionModal = async (claimId) => {
+    let detail = claimDetail;
+    if (!detail || detail.claim?.claim_id !== claimId) {
+      const res = await fetch(`${API_BASE}/claims/${claimId}`);
+      if (res.ok) {
+        detail = await res.json();
+        setClaimDetail(detail);
+      }
+    }
+    const asm = detail?.assessments?.[0];
+    if (!asm) {
+      showToast(`Claim #${claimId} has no formulated assessment yet. Please quantify loss assessment first.`, 'error');
+      return;
+    }
+    const maxPayable = Math.min(Number(asm.assessed_amount), Number(detail?.policy?.sum_insured || asm.assessed_amount));
+    setModalTarget(asm.assessment_id);
+    setDecisionForm({
+      outcome: 'APPROVED',
+      amount_paid: maxPayable,
+      reason: 'Loss verified under full comprehensive policy coverage terms.'
+    });
+    setModalType('decide_claim');
+  };
+
   // --------------------------------------------------------------------------
   // CHART CONFIGURATIONS
   // --------------------------------------------------------------------------
@@ -512,7 +652,7 @@ export default function App() {
     labels: ['Settled', 'Approved', 'Assessed', 'Under Inspection', 'Pending Docs', 'Rejected'],
     datasets: [{
       data: Object.values(statusCounts),
-      backgroundColor: ['#10b981', '#34d399', '#22d3ee', '#818cf8', '#fbbf24', '#f43f5e'],
+      backgroundColor: ['#059669', '#10b981', '#2563eb', '#6366f1', '#f59e0b', '#ef4444'],
       borderWidth: 0
     }]
   };
@@ -527,8 +667,8 @@ export default function App() {
         slaRows.filter(r => r.sla_status === 'AT_RISK').length,
         slaRows.filter(r => r.sla_status === 'BREACHED').length
       ],
-      backgroundColor: ['#10b981', '#f59e0b', '#f43f5e'],
-      borderRadius: 8
+      backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+      borderRadius: 4
     }]
   };
 
@@ -545,28 +685,28 @@ export default function App() {
           top: '20px',
           right: '24px',
           zIndex: 99999,
-          background: toast.type === 'error' ? 'rgba(244, 63, 94, 0.95)' : 'rgba(6, 182, 212, 0.95)',
-          color: '#fff',
-          padding: '12px 22px',
-          borderRadius: '12px',
+          background: toast.type === 'error' ? '#7f1d1d' : '#064e3b',
+          color: '#ffffff',
+          border: toast.type === 'error' ? '1px solid #b91c1c' : '1px solid #059669',
+          padding: '10px 18px',
+          borderRadius: '6px',
           fontWeight: 600,
-          boxShadow: '0 10px 35px rgba(0,0,0,0.5)',
+          boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          backdropFilter: 'blur(10px)',
-          animation: 'fadeIn 0.25s ease'
+          fontSize: '0.875rem',
+          animation: 'fadeIn 0.18s ease'
         }}>
-          {toast.type === 'error' ? <AlertTriangle size={18} /> : <CheckCircle size={18} />}
+          {toast.type === 'error' ? <AlertTriangle size={16} /> : <CheckCircle size={16} />}
           {toast.message}
         </div>
       )}
 
       {/* Top Navbar */}
       <header style={{
-        background: 'rgba(11, 15, 25, 0.9)',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid var(--border-color)',
+        background: '#0b1120',
+        borderBottom: '1px solid #1e293b',
         padding: '12px 24px',
         position: 'sticky',
         top: 0,
@@ -577,51 +717,57 @@ export default function App() {
         flexWrap: 'wrap',
         gap: '16px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{
-            background: 'linear-gradient(135deg, #06b6d4, #3b82f6)',
-            width: '40px',
-            height: '40px',
-            borderRadius: '10px',
+            background: '#1d4ed8',
+            width: '36px',
+            height: '36px',
+            borderRadius: '6px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(6, 182, 212, 0.4)'
+            border: '1px solid rgba(255, 255, 255, 0.15)',
+            boxShadow: '0 1px 2px rgba(0,0,0,0.2)'
           }}>
-            <Shield size={22} color="#fff" />
+            <Shield size={20} color="#fff" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em' }}>
-                SHIELD // Cloud Insurance
+              <span style={{ fontSize: '1.05rem', fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.015em' }}>
+                CLAIMSPHERE ENTERPRISE
               </span>
               <span style={{
-                background: 'rgba(16, 185, 129, 0.2)',
+                background: 'rgba(16, 185, 129, 0.1)',
                 color: '#34d399',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                fontSize: '0.7rem',
-                fontWeight: 700
+                border: '1px solid rgba(16, 185, 129, 0.25)',
+                padding: '2px 7px',
+                borderRadius: '4px',
+                fontSize: '0.6875rem',
+                fontWeight: 600,
+                letterSpacing: '0.03em',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
               }}>
-                LIVE DB CONNECTED
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} className="pulse-glow" />
+                ONLINE • POSTGRESQL 16
               </span>
             </div>
             <p style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-              Enterprise PostgreSQL 16 • 3NF Normalized • VIT Digital Assignment
+              Core Policy Underwriting & Claims Adjudication Infrastructure
             </p>
           </div>
         </div>
 
         {/* Dedicated Portals Switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(15, 23, 42, 0.8)', padding: '5px', borderRadius: '12px', border: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: '#090e1a', padding: '4px', borderRadius: '6px', border: '1px solid #1e293b', flexWrap: 'wrap' }}>
           {[
-            { id: 'customer', label: 'Customer Portal', icon: User, color: '#38bdf8' },
-            { id: 'agent', label: 'Agent Hub', icon: Briefcase, color: '#818cf8' },
-            { id: 'officer', label: 'Claims Officer Desk', icon: CheckSquare, color: '#34d399' },
-            { id: 'manager', label: 'Manager Cockpit', icon: Award, color: '#f59e0b' },
-            { id: 'directory', label: 'All Records', icon: Layers, color: '#94a3b8' },
-            { id: 'analytics', label: 'SQL Analytics & Charts', icon: BarChart2, color: '#f43f5e' }
+            { id: 'customer', label: 'Policyholder Portal', icon: User },
+            { id: 'agent', label: 'Broker Distribution', icon: Briefcase },
+            { id: 'officer', label: 'Adjuster Workbench', icon: CheckSquare },
+            { id: 'manager', label: 'Executive Operations', icon: Award },
+            { id: 'directory', label: 'Master Directory', icon: Layers },
+            { id: 'analytics', label: 'Relational Analytics & SLAs', icon: BarChart2 }
           ].map(p => {
             const Icon = p.icon;
             const isActive = activePortal === p.id;
@@ -630,21 +776,21 @@ export default function App() {
                 key={p.id}
                 onClick={() => setActivePortal(p.id)}
                 style={{
-                  background: isActive ? 'linear-gradient(135deg, #06b6d4, #3b82f6)' : 'transparent',
-                  color: isActive ? '#fff' : 'var(--text-muted)',
-                  border: 'none',
-                  padding: '7px 13px',
-                  borderRadius: '8px',
+                  background: isActive ? '#2563eb' : 'transparent',
+                  color: isActive ? '#ffffff' : '#94a3b8',
+                  border: isActive ? '1px solid rgba(255, 255, 255, 0.15)' : '1px solid transparent',
+                  padding: '6px 12px',
+                  borderRadius: '4px',
                   fontSize: '0.8rem',
-                  fontWeight: isActive ? 700 : 500,
+                  fontWeight: isActive ? 600 : 500,
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
-                  transition: 'all 0.15s ease'
+                  transition: 'background 0.15s ease, color 0.15s ease'
                 }}
               >
-                <Icon size={14} color={isActive ? '#fff' : p.color} />
+                <Icon size={14} color={isActive ? '#ffffff' : '#64748b'} />
                 {p.label}
               </button>
             );
@@ -1596,6 +1742,153 @@ export default function App() {
               </button>
             </div>
 
+            {/* Workflow Action Bar */}
+            <div style={{ background: '#090e1a', padding: '12px 16px', borderRadius: '8px', border: '1px solid #1e293b', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', fontWeight: 600 }}>AVAILABLE ACTIONS:</span>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {['SUBMITTED', 'DOCUMENTS_PENDING'].includes(claimDetail.claim.status) && (
+                  <>
+                    <button
+                      onClick={() => {
+                        setModalTarget(claimDetail.claim.claim_id);
+                        const firstAdjuster = employees.find(emp => emp.role === 'ADJUSTER')?.employee_id || 2;
+                        setInspectionForm(prev => ({ ...prev, employee_id: firstAdjuster }));
+                        setModalType('inspect_claim');
+                      }}
+                      className="glass-button"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                    >
+                      + Record Inspection
+                    </button>
+                    <button
+                      onClick={() => {
+                        setModalTarget(claimDetail.claim.claim_id);
+                        setModalType('open_investigation');
+                      }}
+                      className="glass-button-secondary"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem', color: '#f43f5e' }}
+                    >
+                      + Open Investigation
+                    </button>
+                  </>
+                )}
+
+                {['UNDER_INSPECTION', 'UNDER_INVESTIGATION'].includes(claimDetail.claim.status) && (
+                  <>
+                    <button
+                      onClick={() => openAssessmentModal(claimDetail.claim.claim_id)}
+                      className="glass-button"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                    >
+                      + Quantify Assessment
+                    </button>
+                    <button
+                      onClick={() => {
+                        setModalTarget(claimDetail.claim.claim_id);
+                        setModalType('add_estimate');
+                      }}
+                      className="glass-button-secondary"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                    >
+                      + Add Garage Estimate
+                    </button>
+                    {claimDetail.investigations?.some(i => !i.closed_date) && (
+                      <button
+                        onClick={() => {
+                          const openInv = claimDetail.investigations.find(i => !i.closed_date);
+                          setModalTarget(openInv.investigation_id);
+                          setModalType('close_investigation');
+                        }}
+                        className="glass-button"
+                        style={{ padding: '6px 12px', fontSize: '0.8rem', background: '#059669' }}
+                      >
+                        Conclude Investigation
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {claimDetail.claim.status === 'ASSESSED' && (
+                  <>
+                    <button
+                      onClick={() => openDecisionModal(claimDetail.claim.claim_id)}
+                      className="glass-button"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem', background: '#059669' }}
+                    >
+                      ✓ Approve Payout
+                    </button>
+                    <button
+                      onClick={() => {
+                        const asm = claimDetail.assessments?.[0];
+                        if (asm) {
+                          setModalTarget(asm.assessment_id);
+                          setDecisionForm({ outcome: 'REJECTED', amount_paid: '', reason: 'Repudiated following terms violation or failure to substantiate.' });
+                          setModalType('decide_claim');
+                        }
+                      }}
+                      className="glass-button-secondary"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem', color: '#f43f5e' }}
+                    >
+                      ✕ Repudiate Claim
+                    </button>
+                  </>
+                )}
+
+                {['APPROVED', 'SETTLED'].includes(claimDetail.claim.status) && (
+                  <span style={{ color: '#34d399', fontSize: '0.8rem', fontWeight: 600 }}>✓ Claim Fully Adjudicated & Settled</span>
+                )}
+                {claimDetail.claim.status === 'REJECTED' && (
+                  <span style={{ color: '#f87171', fontSize: '0.8rem', fontWeight: 600 }}>✕ Claim Formal Denial Issued</span>
+                )}
+              </div>
+            </div>
+
+            {/* Loss Context Details Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '8px' }}>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>INSURED CUSTOMER</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>{claimDetail.customer?.name} ({claimDetail.customer?.phone})</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>POLICY LIMIT</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>₹{Number(claimDetail.policy?.sum_insured).toLocaleString()}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>INSURED ASSET</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>{claimDetail.asset?.asset_type}: {claimDetail.asset?.description}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>PERIL EVENT</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>{claimDetail.incident?.incident_type} ({claimDetail.incident?.location})</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>CLAIMED INDEMNITY</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#38bdf8' }}>₹{Number(claimDetail.claim?.claimed_amount).toLocaleString()}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>HANDLING OFFICER</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>{claimDetail.handling_employee?.name} ({claimDetail.handling_employee?.branch})</div>
+              </div>
+            </div>
+
+            {/* Settlement or Repudiation Banner */}
+            {claimDetail.payment && (
+              <div style={{ background: '#064e3b', border: '1px solid #059669', padding: '12px 16px', borderRadius: '6px', color: '#6ee7b7' }}>
+                <strong style={{ fontSize: '0.95rem' }}>✓ Settlement Disbursed</strong>
+                <p style={{ fontSize: '0.82rem', marginTop: '4px' }}>
+                  Remitted payment <code>#{claimDetail.payment.payment_id}</code> of <strong>₹{Number(claimDetail.payment.amount_paid).toLocaleString()}</strong> on {claimDetail.payment.payment_date}.
+                </p>
+              </div>
+            )}
+            {claimDetail.rejection && (
+              <div style={{ background: '#7f1d1d', border: '1px solid #dc2626', padding: '12px 16px', borderRadius: '6px', color: '#fca5a5' }}>
+                <strong style={{ fontSize: '0.95rem' }}>✕ Claim Repudiated & Denied</strong>
+                <p style={{ fontSize: '0.82rem', marginTop: '4px' }}>
+                  Rejection Notice <code>#{claimDetail.rejection.rejection_id}</code>. Grounds: {claimDetail.rejection.reason}
+                </p>
+              </div>
+            )}
+
             {/* Fraud Risk Indicator */}
             {claimDetail.fraud_scoring && (
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1607,6 +1900,90 @@ export default function App() {
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', maxWidth: '400px' }}>
                   {claimDetail.fraud_scoring.risk_indicators || 'Clean submission'}
+                </div>
+              </div>
+            )}
+
+            {/* Technical Loss Inspections */}
+            {claimDetail.inspections?.length > 0 && (
+              <div>
+                <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                  Loss Appraisal Inspections ({claimDetail.inspections.length})
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {claimDetail.inspections.map(i => (
+                    <div key={i.inspection_id} style={{ background: 'rgba(0,0,0,0.2)', padding: '10px 14px', borderRadius: '8px' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                        Inspection #{i.inspection_id} • {i.inspection_date} by Loss Adjuster {i.adjuster_name}
+                      </div>
+                      <div style={{ fontSize: '0.85rem', color: '#fff', marginTop: '4px' }}>{i.findings}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Repair Estimates */}
+            {claimDetail.repair_estimates?.length > 0 && (
+              <div>
+                <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                  Network Garage Repair Quotes ({claimDetail.repair_estimates.length})
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {claimDetail.repair_estimates.map(re => (
+                    <div key={re.estimate_id} style={{ background: 'rgba(0,0,0,0.2)', padding: '10px 14px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ fontWeight: 600, color: '#fff', fontSize: '0.85rem' }}>{re.provider_name}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Parts: ₹{Number(re.parts_cost).toLocaleString()} • Labor: ₹{Number(re.labor_cost).toLocaleString()}</div>
+                      </div>
+                      <div style={{ fontWeight: 700, color: '#10b981', fontSize: '0.9rem' }}>
+                        ₹{Number(re.total_estimate).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Forensic Investigations */}
+            {claimDetail.investigations?.length > 0 && (
+              <div>
+                <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                  Forensic Inquiries ({claimDetail.investigations.length})
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {claimDetail.investigations.map(inv => (
+                    <div key={inv.investigation_id} style={{ background: 'rgba(0,0,0,0.2)', padding: '10px 14px', borderRadius: '8px' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Inquiry #{inv.investigation_id} • Opened: {inv.opened_date}</span>
+                        <span style={{ color: inv.closed_date ? '#10b981' : '#f59e0b', fontWeight: 600 }}>{inv.closed_date ? `Concluded (${inv.closed_date})` : 'ONGOING'}</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: '#fff', marginTop: '4px' }}><strong>Grounds:</strong> {inv.reason}</div>
+                      {inv.outcome && <div style={{ fontSize: '0.82rem', color: '#34d399', marginTop: '2px' }}><strong>Outcome:</strong> {inv.outcome}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Loss Assessments */}
+            {claimDetail.assessments?.length > 0 && (
+              <div>
+                <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                  Loss Assessments ({claimDetail.assessments.length})
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {claimDetail.assessments.map(a => (
+                    <div key={a.assessment_id} style={{ background: 'rgba(0,0,0,0.2)', padding: '10px 14px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Assessment #{a.assessment_id} • Date: {a.assessment_date}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Linked Inspection #{a.inspection_id}</div>
+                      </div>
+                      <div style={{ fontWeight: 800, color: '#38bdf8', fontSize: '1rem' }}>
+                        ₹{Number(a.assessed_amount).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -1824,23 +2201,120 @@ export default function App() {
       {/* =================================================================== */}
       {modalType === 'file_claim' && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-          <div className="glass-panel" style={{ width: '500px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>File Insurance Claim</h3>
+          <div className="glass-panel" style={{ width: '520px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>File Insurance Claim Dossier</h3>
             <form onSubmit={handleFileClaim} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incident ID</label>
-                <input type="number" required value={claimForm.incident_id} onChange={e => setClaimForm({ ...claimForm, incident_id: e.target.value })} className="glass-input" />
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Covered Policy *</label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <select
+                    value={claimForm.policy_no}
+                    onChange={e => setClaimForm({ ...claimForm, policy_no: e.target.value })}
+                    className="glass-input"
+                    style={{ flex: 1 }}
+                  >
+                    <option value="">-- Select from Policies --</option>
+                    {policies.map(p => (
+                      <option key={p.policy_no} value={p.policy_no}>
+                        {p.policy_no} ({p.status} • Max ₹{Number(p.sum_insured).toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder="Or type Policy No"
+                    value={claimForm.policy_no}
+                    onChange={e => setClaimForm({ ...claimForm, policy_no: e.target.value })}
+                    className="glass-input"
+                    style={{ width: '160px' }}
+                  />
+                </div>
               </div>
-              <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Claimed Loss Amount (₹)</label>
-                <input type="number" required value={claimForm.claimed_amount} onChange={e => setClaimForm({ ...claimForm, claimed_amount: e.target.value })} className="glass-input" />
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Peril Event / Type *</label>
+                  <select
+                    value={claimForm.incident_type}
+                    onChange={e => setClaimForm({ ...claimForm, incident_type: e.target.value })}
+                    className="glass-input"
+                  >
+                    <option value="Collision">Collision / Motor Crash</option>
+                    <option value="Fire Damage">Fire / Arson Damage</option>
+                    <option value="Theft">Theft / Total Loss</option>
+                    <option value="Flood Damage">Flood / Cyclone Peril</option>
+                    <option value="Third-Party Liability">Third-Party Liability</option>
+                    <option value="Medical Hospitalization">Medical Hospitalization</option>
+                    <option value="Burglary">Burglary / Break-in</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incident Location *</label>
+                  <input
+                    required
+                    placeholder="Anna Salai, Chennai"
+                    value={claimForm.location}
+                    onChange={e => setClaimForm({ ...claimForm, location: e.target.value })}
+                    className="glass-input"
+                  />
+                </div>
               </div>
-              <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Filing Date</label>
-                <input type="date" required value={claimForm.filed_date} onChange={e => setClaimForm({ ...claimForm, filed_date: e.target.value })} className="glass-input" />
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incident Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={claimForm.incident_date}
+                    onChange={e => setClaimForm({ ...claimForm, incident_date: e.target.value })}
+                    className="glass-input"
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Filing Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={claimForm.filed_date}
+                    onChange={e => setClaimForm({ ...claimForm, filed_date: e.target.value })}
+                    className="glass-input"
+                  />
+                </div>
               </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Claimed Amount (₹) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={claimForm.claimed_amount}
+                    onChange={e => setClaimForm({ ...claimForm, claimed_amount: e.target.value })}
+                    className="glass-input"
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Handling Officer</label>
+                  <select
+                    value={claimForm.employee_id}
+                    onChange={e => setClaimForm({ ...claimForm, employee_id: e.target.value })}
+                    className="glass-input"
+                  >
+                    {employees.filter(emp => emp.role === 'CLAIMS_OFFICER').map(emp => (
+                      <option key={emp.employee_id} value={emp.employee_id}>
+                        {emp.name} ({emp.branch})
+                      </option>
+                    ))}
+                    {employees.filter(emp => emp.role === 'CLAIMS_OFFICER').length === 0 && (
+                      <option value={1}>Claims Officer #1</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
               <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
-                <button type="submit" className="glass-button" style={{ flex: 1 }}>Submit Claim</button>
+                <button type="submit" className="glass-button" style={{ flex: 1 }}>Submit Claim Registration</button>
                 <button type="button" onClick={() => setModalType(null)} className="glass-button-secondary">Cancel</button>
               </div>
             </form>
@@ -1892,11 +2366,24 @@ export default function App() {
             <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Record Physical Inspection for Claim #{modalTarget}</h3>
             <form onSubmit={handleCreateInspection} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Assigned Adjuster (Employee ID)</label>
-                <input type="number" value={inspectionForm.employee_id} onChange={e => setInspectionForm({ ...inspectionForm, employee_id: e.target.value })} className="glass-input" />
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Assigned Loss Adjuster *</label>
+                <select
+                  value={inspectionForm.employee_id}
+                  onChange={e => setInspectionForm({ ...inspectionForm, employee_id: e.target.value })}
+                  className="glass-input"
+                >
+                  {employees.filter(emp => emp.role === 'ADJUSTER').map(emp => (
+                    <option key={emp.employee_id} value={emp.employee_id}>
+                      {emp.name} ({emp.branch})
+                    </option>
+                  ))}
+                  {employees.filter(emp => emp.role === 'ADJUSTER').length === 0 && (
+                    <option value={2}>Default Adjuster #2</option>
+                  )}
+                </select>
               </div>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Damage Findings & Loss Notes</label>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Damage Findings & Appraisal Notes *</label>
                 <textarea required rows={4} value={inspectionForm.findings} onChange={e => setInspectionForm({ ...inspectionForm, findings: e.target.value })} className="glass-input" />
               </div>
               <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
@@ -1917,16 +2404,45 @@ export default function App() {
             <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Quantified Loss Assessment for Claim #{modalTarget}</h3>
             <form onSubmit={handleCreateAssessment} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Inspection ID</label>
-                <input type="number" required value={assessmentForm.inspection_id} onChange={e => setAssessmentForm({ ...assessmentForm, inspection_id: e.target.value })} className="glass-input" />
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Reference Technical Inspection *</label>
+                {claimDetail && claimDetail.claim?.claim_id === modalTarget && claimDetail.inspections?.length > 0 ? (
+                  <select
+                    value={assessmentForm.inspection_id}
+                    onChange={e => setAssessmentForm({ ...assessmentForm, inspection_id: e.target.value })}
+                    className="glass-input"
+                  >
+                    {claimDetail.inspections.map(i => (
+                      <option key={i.inspection_id} value={i.inspection_id}>
+                        Inspection #{i.inspection_id} by {i.adjuster_name || 'Adjuster'} ({i.inspection_date})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input type="number" required value={assessmentForm.inspection_id} onChange={e => setAssessmentForm({ ...assessmentForm, inspection_id: e.target.value })} className="glass-input" placeholder="Inspection ID" />
+                )}
               </div>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Optional Linked Estimate ID</label>
-                <input type="number" placeholder="Leave blank if property/life" value={assessmentForm.estimate_id} onChange={e => setAssessmentForm({ ...assessmentForm, estimate_id: e.target.value })} className="glass-input" />
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Linked Repair Estimate (Optional)</label>
+                {claimDetail && claimDetail.claim?.claim_id === modalTarget && claimDetail.repair_estimates?.length > 0 ? (
+                  <select
+                    value={assessmentForm.estimate_id}
+                    onChange={e => setAssessmentForm({ ...assessmentForm, estimate_id: e.target.value })}
+                    className="glass-input"
+                  >
+                    <option value="">None (Routine Appraisal)</option>
+                    {claimDetail.repair_estimates.map(re => (
+                      <option key={re.estimate_id} value={re.estimate_id}>
+                        Estimate #{re.estimate_id} ({re.provider_name} • ₹{Number(re.total_estimate).toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input type="number" placeholder="Leave blank if routine" value={assessmentForm.estimate_id} onChange={e => setAssessmentForm({ ...assessmentForm, estimate_id: e.target.value })} className="glass-input" />
+                )}
               </div>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Assessed Payable Loss (₹)</label>
-                <input type="number" required value={assessmentForm.assessed_amount} onChange={e => setAssessmentForm({ ...assessmentForm, assessed_amount: e.target.value })} className="glass-input" />
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Assessed Payable Loss (₹) *</label>
+                <input type="number" step="0.01" min="1" required value={assessmentForm.assessed_amount} onChange={e => setAssessmentForm({ ...assessmentForm, assessed_amount: e.target.value })} className="glass-input" />
               </div>
               <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
                 <button type="submit" className="glass-button" style={{ flex: 1 }}>Save Loss Appraisal</button>
@@ -1970,6 +2486,126 @@ export default function App() {
 
               <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
                 <button type="submit" className="glass-button" style={{ flex: 1 }}>Execute Single-Txn Adjudication</button>
+                <button type="button" onClick={() => setModalType(null)} className="glass-button-secondary">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL: ADD REPAIR ESTIMATE */}
+      {/* =================================================================== */}
+      {modalType === 'add_estimate' && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+          <div className="glass-panel" style={{ width: '480px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Submit Repair Estimate for Claim #{modalTarget}</h3>
+            <form onSubmit={handleCreateEstimate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Authorized Service Garage / Provider *</label>
+                <select
+                  value={estimateForm.provider_id}
+                  onChange={e => setEstimateForm({ ...estimateForm, provider_id: e.target.value })}
+                  className="glass-input"
+                >
+                  {serviceProviders.map(sp => (
+                    <option key={sp.provider_id} value={sp.provider_id}>
+                      {sp.name} ({sp.city} • {sp.provider_type})
+                    </option>
+                  ))}
+                  {serviceProviders.length === 0 && <option value={1}>Network Garage #1</option>}
+                </select>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Parts Replacement Cost (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={estimateForm.parts_cost}
+                    onChange={e => setEstimateForm({ ...estimateForm, parts_cost: e.target.value })}
+                    className="glass-input"
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Labor Charges (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={estimateForm.labor_cost}
+                    onChange={e => setEstimateForm({ ...estimateForm, labor_cost: e.target.value })}
+                    className="glass-input"
+                  />
+                </div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.2)', padding: '10px', borderRadius: '6px', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-dim)' }}>Computed Total Quote: </span>
+                <strong style={{ color: '#10b981' }}>
+                  ₹{(Number(estimateForm.parts_cost || 0) + Number(estimateForm.labor_cost || 0)).toLocaleString()}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+                <button type="submit" className="glass-button" style={{ flex: 1 }}>Submit Garage Estimate</button>
+                <button type="button" onClick={() => setModalType(null)} className="glass-button-secondary">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL: OPEN FORENSIC INVESTIGATION */}
+      {/* =================================================================== */}
+      {modalType === 'open_investigation' && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+          <div className="glass-panel" style={{ width: '480px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Initiate Forensic Investigation for Claim #{modalTarget}</h3>
+            <form onSubmit={handleOpenInvestigation} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Investigation Grounds / Suspicion Trigger *</label>
+                <textarea
+                  required
+                  rows={4}
+                  value={investigationForm.reason}
+                  onChange={e => setInvestigationForm({ ...investigationForm, reason: e.target.value })}
+                  className="glass-input"
+                  placeholder="Detail grounds for special investigation (e.g. policy age, staged loss)..."
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+                <button type="submit" className="glass-button" style={{ flex: 1, background: '#f43f5e' }}>Initiate Inquiry</button>
+                <button type="button" onClick={() => setModalType(null)} className="glass-button-secondary">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL: CLOSE FORENSIC INVESTIGATION */}
+      {/* =================================================================== */}
+      {modalType === 'close_investigation' && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+          <div className="glass-panel" style={{ width: '480px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Conclude Forensic Inquiry #{modalTarget}</h3>
+            <form onSubmit={handleCloseInvestigation} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Final Forensic Findings / Conclusion *</label>
+                <textarea
+                  required
+                  rows={4}
+                  value={closeInvForm.outcome}
+                  onChange={e => setCloseInvForm({ ...closeInvForm, outcome: e.target.value })}
+                  className="glass-input"
+                  placeholder="State final finding (e.g. Cleared: legitimate loss verified; or Fraud Confirmed)..."
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+                <button type="submit" className="glass-button" style={{ flex: 1, background: '#10b981' }}>Conclude Inquiry</button>
                 <button type="button" onClick={() => setModalType(null)} className="glass-button-secondary">Cancel</button>
               </div>
             </form>

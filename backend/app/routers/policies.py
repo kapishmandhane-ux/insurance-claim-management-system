@@ -108,7 +108,18 @@ def create_policy(payload: PolicyCreate):
                     payload.start_date, payload.end_date, payload.sum_insured, payload.status or "ACTIVE"
                 )
             )
-            return cur.fetchone()
+            created_policy = cur.fetchone()
+
+            # Ensure an insured asset record exists immediately for this policy contract
+            cur.execute(
+                """
+                INSERT INTO asset (policy_no, asset_type, description, value)
+                VALUES (%s, 'Covered Asset', %s, %s);
+                """,
+                (policy_no, f"Insurable asset under policy contract {policy_no}", payload.sum_insured)
+            )
+
+            return created_policy
 
 @router.post("/{policy_no}/premium-payments", status_code=201)
 def record_premium_payment(policy_no: str, payload: PremiumPaymentCreate):
